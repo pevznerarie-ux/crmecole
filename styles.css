@@ -982,3 +982,8 @@ body.read-only .field-empty strong { visibility: hidden; }
 @media (max-width: 640px) {
   .campaign-row-side { width: 100%; justify-content: space-between; }
 }
+.campaign-bulk { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 0 20px 10px; font-size: 13px; }
+.campaign-bulk .row-actions { align-items: center; }
+.campaign-check-all { display: flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
+.campaign-check { flex: none; width: 18px; height: 18px; }
+.campaign-row.is-selected { background: var(--accent-soft); }

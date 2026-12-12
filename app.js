@@ -545,7 +545,7 @@ function isReadOnlyAccount() {
 // Actions qui modifient des données : masquées pour un compte Lecture seule
 // (body.read-only, voir styles.css) et bloquées ici par sécurité si l'une
 // d'elles reste atteignable.
-const WRITE_ACTION_RE = /^(add-|delete-|edit-|quick-|bulk-(tag|portfolio|delete)|mark-received|archive-campaign|campaign-(target|add-)|remove-campaign-target|record-add-campaign|dedupe-(delete|merge|separate)|toggle-task|toggle-portfolio|portfolio-touch|generate-receipts|regenerate-receipt|import-new|save-segment|holiday-prepare)/;
+const WRITE_ACTION_RE = /^(add-|delete-|edit-|quick-|bulk-(tag|portfolio|delete)|mark-received|archive-campaign|campaign-(target|add-|remove-)|remove-campaign-target|record-add-campaign|dedupe-(delete|merge|separate)|toggle-task|toggle-portfolio|portfolio-touch|generate-receipts|regenerate-receipt|import-new|save-segment|holiday-prepare)/;
 
 // Compte à accès restreint par catégorie : le serveur n'enregistre que les
 // fiches portant une de ses étiquettes/segments/groupes. Une fiche créée
@@ -569,6 +569,8 @@ function logAudit(text) {
 /* ---------- 3. État & données de départ --------------------------------- */
 
 const state = {
+  // Liste d'appel d'une campagne : contacts cochés (pour les retirer d'un coup).
+  ctSelection: new Set(),
   view: "home",
   section: "Accueil",
   query: "",
@@ -2984,6 +2986,7 @@ function navigate(view, section, filtersOverride) {
   state.openCampaignId = null;
   state.campaignQuery = "";
   state.campaignStatusFilter = "";
+  state.ctSelection.clear();
   state.filters = filtersOverride || defaultFilters();
   state.quick = "";
   state.selection.clear();
@@ -3127,6 +3130,9 @@ function handleAction(key, el) {
     case "campaign-add-contact": return modalShell("campaignAddContact", "Liste d'appel", "Ajouter un contact à la liste",
       `<input type="hidden" name="campaignId" value="${escapeHtml(arg)}">${pickerField("Contact à appeler", "recordId", null, true)}`, "Ajouter");
     case "campaign-add-tag": return addCampaignTargetsBy(arg, "tags");
+    case "campaign-remove-tag": return removeCampaignTargetsByTag(arg);
+    case "campaign-remove-selected": return removeSelectedCampaignTargets(arg);
+    case "campaign-clear-selection": state.ctSelection.clear(); return render();
     case "campaign-add-group": return addCampaignTargetsBy(arg, "groups");
     case "record-add-campaign": return addRecordsToCampaign([recordById(arg)].filter(Boolean));
     case "open-campaign": { navigate("pay", "Tous les paiements"); state.query = decodeURIComponent(key.slice("open-campaign:".length)); return render(); }
@@ -3176,7 +3182,7 @@ function handleAction(key, el) {
     "bulk-tag": () => bulkTag(),
     "bulk-portfolio": () => bulkPortfolio(),
     "bulk-campaign": () => addRecordsToCampaign(selectedRecords()),
-    "close-campaign": () => { state.openCampaignId = null; state.campaignQuery = ""; state.campaignStatusFilter = ""; render(); },
+    "close-campaign": () => { state.ctSelection.clear(); state.openCampaignId = null; state.campaignQuery = ""; state.campaignStatusFilter = ""; render(); },
     "bulk-delete": () => bulkDelete(),
     "bulk-clear": () => { state.selection.clear(); render(); },
     "bulk-emails": () => openEmailModal(selectedRecords(), `Écrire aux ${state.selection.size} contact(s) sélectionné(s)`),
@@ -3290,6 +3296,35 @@ async function addCampaignTargetsBy(campaignId, field) {
   saveCrmData();
   render();
   notify(`${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`);
+}
+async function removeCampaignTargetList(c, list, what) {
+  if (!list.length) return notify("Aucun contact à retirer", true);
+  if (!await uiConfirm(`Retirer ${plural(list.length, "contact")} ${what} de la liste « ${c.name} » ?\n\nLes fiches restent dans le CRM, et l'historique déjà noté sur chaque fiche est conservé.`, { title: "Retirer de la liste", danger: true, okLabel: "Retirer" })) return;
+  const ids = new Set(list.map(t => t.id));
+  const removed = campaignTargets.filter(t => ids.has(t.id));
+  campaignTargets = campaignTargets.filter(t => !ids.has(t.id));
+  ids.forEach(id => state.ctSelection.delete(id));
+  logAudit(`${removed.length} contact(s) retiré(s) de la liste d'appel « ${c.name} ».`);
+  saveCrmData();
+  render();
+  notify(`${plural(removed.length, "contact retiré", "contacts retirés")} de la liste`, false, { label: "Annuler", run: () => { campaignTargets = [...removed, ...campaignTargets]; saveCrmData(); render(); } });
+}
+function removeSelectedCampaignTargets(campaignId) {
+  const c = campaigns.find(x => x.id === campaignId);
+  if (!c) return;
+  return removeCampaignTargetList(c, campaignTargets.filter(t => t.campaignId === c.id && state.ctSelection.has(t.id)), "sélectionné(s)");
+}
+async function removeCampaignTargetsByTag(campaignId) {
+  const c = campaigns.find(x => x.id === campaignId);
+  if (!c) return;
+  const list = campaignTargetsOf(c.id);
+  const tags = [...new Set(list.flatMap(t => recordById(t.recordId).tags || []))].sort((a, b) => a.localeCompare(b, "fr"));
+  if (!tags.length) return notify("Aucun contact de la liste ne porte d'étiquette", true);
+  const value = await uiPrompt("Tous les contacts de la liste qui portent cette étiquette seront retirés.", "", { title: "Retirer par étiquette", list: tags, placeholder: tags[0], okLabel: "Continuer" });
+  if (!value) return;
+  const match = list.filter(t => (recordById(t.recordId).tags || []).some(v => v.toLowerCase() === value.toLowerCase()));
+  if (!match.length) return notify(`Aucun contact de la liste avec l'étiquette « ${value} »`, true);
+  return removeCampaignTargetList(c, match, `avec l'étiquette « ${value} »`);
 }
 async function removeCampaignTarget(id) {
   const t = campaignTargets.find(x => x.id === id);

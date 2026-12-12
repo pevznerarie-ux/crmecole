@@ -998,11 +998,18 @@ function campaignDetailView(c) {
     .sort((a, b) => (order.get(a.status || "À contacter") - order.get(b.status || "À contacter")) || recordById(a.recordId).name.localeCompare(recordById(b.recordId).name, "fr"));
   const period = [c.startDate && formatFrDateFull(c.startDate), c.endDate && formatFrDateFull(c.endDate)].filter(Boolean).join(" → ");
   const s = occasionStats().get(c.name.toLowerCase());
+  // Sélection pour retirer plusieurs contacts d'un coup : "tout cocher"
+  // porte sur les lignes affichées (donc sur le filtre de statut en cours).
+  const sel = state.ctSelection;
+  [...sel].forEach(id => { if (!all.some(t => t.id === id)) sel.delete(id); });
+  state.ctVisible = rows.map(t => t.id);
+  const allChecked = rows.length > 0 && rows.every(t => sel.has(t.id));
   const row = t => {
     const r = recordById(t.recordId);
     const wa = whatsappNumber(r.phone);
     const last = [t.updatedAt ? formatFrDateFull(t.updatedAt.slice(0, 10)) : "", t.user].filter(Boolean).join(" · ");
-    return `<div class="row campaign-row">
+    return `<div class="row campaign-row${sel.has(t.id) ? " is-selected" : ""}">
+      <input type="checkbox" class="campaign-check" data-ct-select="${t.id}" ${sel.has(t.id) ? "checked" : ""} aria-label="Sélectionner ${escapeHtml(r.name)}">
       <button type="button" class="row-main" data-action="campaign-target:${t.id}">${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name)}</strong><span>${escapeHtml([r.phone, r.email].filter(Boolean).join(" · ") || "Pas de coordonnées")}</span>${t.note ? `<span class="campaign-row-note">${escapeHtml(t.note)}${last ? ` — ${escapeHtml(last)}` : ""}</span>` : ""}</span></button>
       <div class="campaign-row-side">
         ${campaignStatusBadge(t.status)}
@@ -1034,6 +1041,7 @@ function campaignDetailView(c) {
           ${btn("Contact", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
           ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
           ${btn("Par groupe", `campaign-add-group:${c.id}`, "btn-sm", "layers")}
+          ${all.length ? btn("Retirer par étiquette", `campaign-remove-tag:${c.id}`, "btn-sm danger-text", "x") : ""}
         </div>
       </div>
       ${all.length ? `<div class="toolbar thin">
@@ -1042,6 +1050,12 @@ function campaignDetailView(c) {
       <div class="chips campaign-chips">
         <button type="button" class="chip${!filter ? " active" : ""}" data-action="campaign-status-filter:">Tous <span class="chip-count">${all.length}</span></button>
         ${CAMPAIGN_STATUS_NAMES.filter(st => counts.get(st)).map(st => `<button type="button" class="chip${filter === st ? " active" : ""}" data-action="campaign-status-filter:${encodeURIComponent(st)}">${escapeHtml(st)} <span class="chip-count">${counts.get(st)}</span></button>`).join("")}
+      </div>
+      <div class="campaign-bulk">
+        <label class="campaign-check-all"><input type="checkbox" data-ct-select-all ${allChecked ? "checked" : ""}> Tout sélectionner${filter ? ` « ${escapeHtml(filter)} »` : ""} (${rows.length})</label>
+        ${sel.size ? `<div class="row-actions"><strong>${plural(sel.size, "contact sélectionné", "contacts sélectionnés")}</strong>
+          ${btn("Retirer de la liste", `campaign-remove-selected:${c.id}`, "btn-sm danger-text", "trash")}
+          <button type="button" class="icon-btn btn-sm" data-action="campaign-clear-selection" title="Tout désélectionner">${icon("x")}</button></div>` : ""}
       </div>
       ${rows.length ? `<div class="rows rows-padded">${rows.map(row).join("")}</div>` : `<div class="empty-state empty-small"><p>Aucun contact ne correspond.</p></div>`}`
       : `<div class="empty-state"><span class="empty-ic">${icon("phone", 22)}</span><p>La liste est vide. Ajoutez les contacts à appeler un par un, par étiquette ou par groupe — ou sélectionnez des fiches dans Contacts puis « Campagne ».</p>${btn("Ajouter un contact", `campaign-add-contact:${c.id}`, "primary-btn")}</div>`}

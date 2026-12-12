@@ -519,6 +519,12 @@ document.addEventListener("change", event => {
     const ids = sortedRecords(state.section === "Structures" ? "Structure" : "Contact").map(r => r.id);
     if (el.checked) ids.forEach(id => state.selection.add(id)); else state.selection.clear();
     render();
+  } else if (el.matches("[data-ct-select]")) {
+    if (el.checked) state.ctSelection.add(el.dataset.ctSelect); else state.ctSelection.delete(el.dataset.ctSelect);
+    render();
+  } else if (el.matches("[data-ct-select-all]")) {
+    (state.ctVisible || []).forEach(id => { if (el.checked) state.ctSelection.add(id); else state.ctSelection.delete(id); });
+    render();
   } else if (el.matches("[data-pay-filter]")) {
     state.payFilters[el.dataset.payFilter] = el.value;
     state.paymentsPage = PAGE_STEP;
