@@ -556,6 +556,15 @@ def apply_emergency_password_reset():
         row = db.execute("SELECT id FROM accounts WHERE email = ?", (email,)).fetchone()
         if not row:
             print(f"[reset-password] Aucun compte avec l'email {email} — rien changé.")
+            # Aide à retrouver le bon email : liste les comptes existants
+            # (emails seulement, jamais de mot de passe) dans les journaux
+            # Railway, visibles uniquement par le propriétaire du projet.
+            rows = db.execute("SELECT email, profile FROM accounts ORDER BY created_at").fetchall()
+            if rows:
+                listing = ", ".join(f"{r['email']} ({r['profile']})" for r in rows)
+                print(f"[reset-password] Comptes existants : {listing}")
+            else:
+                print("[reset-password] Aucun compte dans la base : ouvrez le CRM pour créer le premier compte administrateur.")
             return
         digest, salt = hash_password(new_password)
         db.execute(
