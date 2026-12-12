@@ -456,6 +456,7 @@ function recordsView(kind) {
       <div class="row-actions">
         ${btn("Étiqueter", "bulk-tag", "btn-sm", "tag")}
         ${btn("Mon portefeuille", "bulk-portfolio", "btn-sm", "star")}
+        ${btn("Campagne", "bulk-campaign", "btn-sm", "phone")}
         ${btn("Écrire", "bulk-emails", "btn-sm", "mail")}
         ${btn("Exporter", "bulk-export", "btn-sm", "download")}
         ${btn("Supprimer", "bulk-delete", "btn-sm danger-text", "trash")}
@@ -540,6 +541,7 @@ const DETAIL_SECTIONS = [
   ["Tâches", "Tâches"],
   ["Categorisation", "Classement"],
   ["Relations", "Relations"],
+  ["Campagnes", "Campagnes"],
 ];
 function detailSection(key, label, bodyHtml, right = "") {
   return `<section class="panel detail-section" data-section="${key}">
@@ -695,6 +697,7 @@ function recordPage(r) {
         ${detailSection("Details", "Coordonnées", fieldGrid(details))}
         ${detailSection("Categorisation", "Classement", fieldGrid(classement))}
         ${detailSection("Relations", "Relations", relationsBody, btn("Liaison", `add-linkage:${r.id}`, "btn-sm", "plus"))}
+        ${detailSection("Campagnes", "Campagnes", recordCampaignsBody(r), btn("Ajouter", `record-add-campaign:${r.id}`, "btn-sm", "plus"))}
       </div>
       <div class="rp-main">
         ${detailSection("Paiements", "Dons et paiements", paymentsBody, `${btn("Don", `quick-payment:${r.id}`, "btn-sm", "plus")}`)}
@@ -947,7 +950,118 @@ function occasionStats() {
   }));
   return stats;
 }
+// ---- Listes d'appel des campagnes ----------------------------------------
+// Statuts possibles d'un contact dans une campagne, avec leur couleur.
+const CAMPAIGN_STATUSES = [
+  ["À contacter", ""],
+  ["Pas de réponse", "warn"],
+  ["À rappeler", "warn"],
+  ["Intéressé", "blue"],
+  ["Confirmé", "ok"],
+  ["A donné", "ok"],
+  ["Pas intéressé", "bad"],
+];
+const CAMPAIGN_STATUS_NAMES = CAMPAIGN_STATUSES.map(([s]) => s);
+function campaignStatusBadge(status) {
+  const found = CAMPAIGN_STATUSES.find(([s]) => s === status);
+  return toneBadge(status || "À contacter", found ? found[1] : "");
+}
+// Lignes de la liste d'appel d'une campagne, sans les fiches supprimées.
+function campaignTargetsOf(campaignId) {
+  return campaignTargets.filter(t => t.campaignId === campaignId && recordById(t.recordId));
+}
+function campaignTargetCounts(list) {
+  const counts = new Map(CAMPAIGN_STATUS_NAMES.map(s => [s, 0]));
+  list.forEach(t => counts.set(t.status || "À contacter", (counts.get(t.status || "À contacter") || 0) + 1));
+  return counts;
+}
+function campaignListSummary(c) {
+  const list = campaignTargetsOf(c.id);
+  if (!list.length) return `<p class="campaign-calls muted">Aucun contact dans la liste d'appel.</p>`;
+  const todo = list.filter(t => !t.status || t.status === "À contacter").length;
+  const ratio = (list.length - todo) / list.length;
+  return `<div class="campaign-calls">
+    <span><strong>${(list.length - todo).toLocaleString("fr-FR")}</strong> contacté(s) sur ${plural(list.length, "contact")}</span>
+    ${progressBar(ratio, ratio >= 1 ? "ok" : "")}
+  </div>`;
+}
+
+function campaignDetailView(c) {
+  const all = campaignTargetsOf(c.id);
+  const counts = campaignTargetCounts(all);
+  const filter = state.campaignStatusFilter || "";
+  const q = normalizeSearchText(state.campaignQuery || "");
+  const order = new Map(CAMPAIGN_STATUS_NAMES.map((s, i) => [s, i]));
+  const rows = all
+    .filter(t => !filter || (t.status || "À contacter") === filter)
+    .filter(t => { if (!q) return true; const r = recordById(t.recordId); return normalizeSearchText([r.name, r.email, r.phone, r.city].join(" ")).includes(q); })
+    .sort((a, b) => (order.get(a.status || "À contacter") - order.get(b.status || "À contacter")) || recordById(a.recordId).name.localeCompare(recordById(b.recordId).name, "fr"));
+  const period = [c.startDate && formatFrDateFull(c.startDate), c.endDate && formatFrDateFull(c.endDate)].filter(Boolean).join(" → ");
+  const s = occasionStats().get(c.name.toLowerCase());
+  const row = t => {
+    const r = recordById(t.recordId);
+    const wa = whatsappNumber(r.phone);
+    const last = [t.updatedAt ? formatFrDateFull(t.updatedAt.slice(0, 10)) : "", t.user].filter(Boolean).join(" · ");
+    return `<div class="row campaign-row">
+      <button type="button" class="row-main" data-action="campaign-target:${t.id}">${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name)}</strong><span>${escapeHtml([r.phone, r.email].filter(Boolean).join(" · ") || "Pas de coordonnées")}</span>${t.note ? `<span class="campaign-row-note">${escapeHtml(t.note)}${last ? ` — ${escapeHtml(last)}` : ""}</span>` : ""}</span></button>
+      <div class="campaign-row-side">
+        ${campaignStatusBadge(t.status)}
+        <div class="row-actions">
+          ${r.phone ? `<a class="btn btn-sm icon-btn" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}" title="Appeler">${icon("phone")}</a>` : ""}
+          ${wa ? `<a class="btn btn-sm icon-btn" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="WhatsApp">${icon("chat")}</a>` : ""}
+          ${btn("Mettre à jour", `campaign-target:${t.id}`, "btn-sm primary-btn")}
+          <button type="button" class="icon-btn btn-sm" data-action="open-record:${r.id}:Activité" title="Ouvrir la fiche">${icon("users")}</button>
+          <button type="button" class="icon-btn btn-sm danger-text" data-action="remove-campaign-target:${t.id}" title="Retirer de la liste">${icon("x")}</button>
+        </div>
+      </div>
+    </div>`;
+  };
+  return `<div class="stack">
+    <section class="panel pad campaign-detail">
+      <button type="button" class="back-btn" data-action="close-campaign">${icon("chevron-left", 18)}<span>Campagnes</span></button>
+      <div class="campaign-head">
+        <div><h2>${escapeHtml(c.name)}</h2><p>${escapeHtml(period || "Sans dates")}</p></div>
+        <div class="row-actions">${btn("Modifier", `edit-campaign:${c.id}`, "btn-sm", "edit")}</div>
+      </div>
+      ${c.mission ? `<div class="campaign-mission"><span class="eyebrow">Mission</span><p>${escapeHtml(c.mission)}</p></div>` : ""}
+      ${c.note ? `<p class="campaign-note">${escapeHtml(c.note)}</p>` : ""}
+      ${s && s.raised ? `<p class="muted-note">${euro(s.raised)} collectés${c.goal ? ` sur ${euro(c.goal)}` : ""} · ${plural(s.donors.size, "donateur")}</p>` : ""}
+    </section>
+    <section class="panel">
+      <div class="list-head">
+        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Cliquez sur un contact pour noter ce qui s'est passé : c'est reporté sur sa fiche.</p></div>
+        <div class="row-actions">
+          ${btn("Contact", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
+          ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
+          ${btn("Par groupe", `campaign-add-group:${c.id}`, "btn-sm", "layers")}
+        </div>
+      </div>
+      ${all.length ? `<div class="toolbar thin">
+        <input class="search" id="campaignSearch" value="${escapeHtml(state.campaignQuery || "")}" placeholder="Rechercher dans la liste…" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      </div>
+      <div class="chips campaign-chips">
+        <button type="button" class="chip${!filter ? " active" : ""}" data-action="campaign-status-filter:">Tous <span class="chip-count">${all.length}</span></button>
+        ${CAMPAIGN_STATUS_NAMES.filter(st => counts.get(st)).map(st => `<button type="button" class="chip${filter === st ? " active" : ""}" data-action="campaign-status-filter:${encodeURIComponent(st)}">${escapeHtml(st)} <span class="chip-count">${counts.get(st)}</span></button>`).join("")}
+      </div>
+      ${rows.length ? `<div class="rows rows-padded">${rows.map(row).join("")}</div>` : `<div class="empty-state empty-small"><p>Aucun contact ne correspond.</p></div>`}`
+      : `<div class="empty-state"><span class="empty-ic">${icon("phone", 22)}</span><p>La liste est vide. Ajoutez les contacts à appeler un par un, par étiquette ou par groupe — ou sélectionnez des fiches dans Contacts puis « Campagne ».</p>${btn("Ajouter un contact", `campaign-add-contact:${c.id}`, "primary-btn")}</div>`}
+    </section>
+  </div>`;
+}
+
+// Bloc « Campagnes » sur la fiche d'un contact.
+function recordCampaignsBody(r) {
+  const mine = campaignTargets.filter(t => t.recordId === r.id).map(t => ({ t, c: campaigns.find(c => c.id === t.campaignId) })).filter(x => x.c);
+  if (!mine.length) return `<div class="empty-state empty-small"><p>Ce contact ne fait partie d'aucune campagne.</p></div>`;
+  return `<div class="rows rows-flush">${mine.map(({ t, c }) => `<div class="row">
+    <button type="button" class="row-main" data-action="campaign-target:${t.id}"><span class="row-text"><strong>${escapeHtml(c.name)}</strong><span>${escapeHtml(t.note || "Pas encore contacté pour cette campagne")}</span></span></button>
+    ${campaignStatusBadge(t.status)}
+  </div>`).join("")}</div>`;
+}
+
 function campaignsView() {
+  const open = state.openCampaignId ? campaigns.find(c => c.id === state.openCampaignId) : null;
+  if (open) return campaignDetailView(open);
   const stats = occasionStats();
   const today = todayIso();
   const active = campaigns.filter(c => !c.archived);
@@ -968,8 +1082,11 @@ function campaignsView() {
       <div class="campaign-figures"><strong class="money">${euro(s.raised)}</strong>${goal ? `<span>sur un objectif de ${euro(goal)}</span>` : `<span>collectés</span>`}</div>
       ${goal ? progressBar(ratio, ratio >= 1 ? "ok" : "") : ""}
       <div class="campaign-stats"><span><strong>${s.donors.size.toLocaleString("fr-FR")}</strong> donateur(s)</span><span><strong>${s.count.toLocaleString("fr-FR")}</strong> don(s)</span>${s.pledged ? `<span><strong>${euro(s.pledged)}</strong> promis</span>` : ""}${goal && ratio < 1 ? `<span><strong>${euro(goal - s.raised)}</strong> restants</span>` : ""}</div>
+      ${c.mission ? `<p class="campaign-note"><strong>Mission :</strong> ${escapeHtml(c.mission)}</p>` : ""}
       ${c.note ? `<p class="campaign-note">${escapeHtml(c.note)}</p>` : ""}
+      ${campaignListSummary(c)}
       <div class="row-actions">
+        ${btn("Liste d'appel", `open-campaign-list:${c.id}`, "btn-sm primary-btn", "phone")}
         ${btn("Voir les dons", `open-campaign:${encodeURIComponent(c.name)}`, "btn-sm")}
         ${btn("Modifier", `edit-campaign:${c.id}`, "btn-sm", "edit")}
         ${btn(c.archived ? "Réactiver" : "Archiver", `archive-campaign:${c.id}`, "btn-sm")}
@@ -979,7 +1096,7 @@ function campaignsView() {
   };
   return `<div class="stack">
     <section class="panel">
-      <div class="list-head"><div class="list-title"><h2>${active.length ? plural(active.length, "campagne") + " en cours" : "Campagnes de collecte"}</h2><p>Fixez un objectif à un gala, un appel de fin d'année, un projet… et suivez son avancement en temps réel.</p></div>${btn("Campagne", "add-campaign", "primary-btn", "plus")}</div>
+      <div class="list-head"><div class="list-title"><h2>${active.length ? plural(active.length, "campagne") + " en cours" : "Campagnes de collecte"}</h2><p>Un gala, un appel de fin d'année, un projet… : fixez une date, une mission et un objectif, puis appelez votre liste de contacts.</p></div>${btn("Campagne", "add-campaign", "primary-btn", "plus")}</div>
       ${active.length ? `<div class="campaign-grid">${active.map(card).join("")}</div>`
         : `<div class="empty-state"><span class="empty-ic">${icon("target", 22)}</span><p>Aucune campagne en cours. Créez-en une, puis indiquez son nom dans le champ « Occasion / campagne » des dons pour voir l'objectif se remplir.</p>${btn("Créer une campagne", "add-campaign", "primary-btn")}</div>`}
     </section>

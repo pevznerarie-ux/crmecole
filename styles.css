@@ -965,3 +965,20 @@ body.read-only .field-empty strong { visibility: hidden; }
   .app-shell { display: block; }
   .panel { box-shadow: none; }
 }
+
+/* Listes d'appel des campagnes */
+.campaign-calls { display: grid; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.campaign-calls strong { color: var(--ink); }
+.campaign-detail { display: grid; gap: 12px; }
+.campaign-detail .back-btn { justify-self: start; }
+.campaign-mission { padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); }
+.campaign-mission p { margin: 4px 0 0; color: var(--ink); line-height: 1.5; white-space: pre-line; }
+.campaign-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 12px; }
+.campaign-row { flex-wrap: wrap; }
+.campaign-row .row-text strong { white-space: normal; }
+.campaign-row-note { color: var(--ink) !important; font-style: italic; }
+.campaign-row-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.campaign-history { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12.5px; line-height: 1.45; }
+@media (max-width: 640px) {
+  .campaign-row-side { width: 100%; justify-content: space-between; }
+}

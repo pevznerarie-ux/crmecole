@@ -312,9 +312,9 @@ function setSaveIndicator(text, tone) {
 }
 
 // Toutes les listes de données du CRM, par nom (mêmes noms que côté serveur).
-const SYNC_COLLECTIONS = ["records", "payments", "interactions", "tasks", "campaigns", "savedViews", "linkages", "groups", "imports", "receiptLog", "auditLog", "users", "customFields", "receiptTemplates", "interactionCategories", "dismissedDuplicates"];
+const SYNC_COLLECTIONS = ["records", "payments", "interactions", "tasks", "campaigns", "campaignTargets", "savedViews", "linkages", "groups", "imports", "receiptLog", "auditLog", "users", "customFields", "receiptTemplates", "interactionCategories", "dismissedDuplicates"];
 function crmCollections() {
-  return { records, payments, interactions, tasks, campaigns, savedViews, linkages, groups, imports, receiptLog, auditLog, users, customFields, receiptTemplates, interactionCategories, dismissedDuplicates };
+  return { records, payments, interactions, tasks, campaigns, campaignTargets, savedViews, linkages, groups, imports, receiptLog, auditLog, users, customFields, receiptTemplates, interactionCategories, dismissedDuplicates };
 }
 function currentCrmData() {
   return { version: 1, rev: syncRev, savedAt: nowIso(), state: {}, ...crmCollections(), holidayNotes };
@@ -545,7 +545,7 @@ function isReadOnlyAccount() {
 // Actions qui modifient des données : masquées pour un compte Lecture seule
 // (body.read-only, voir styles.css) et bloquées ici par sécurité si l'une
 // d'elles reste atteignable.
-const WRITE_ACTION_RE = /^(add-|delete-|edit-|quick-|bulk-(tag|portfolio|delete)|mark-received|archive-campaign|dedupe-(delete|merge|separate)|toggle-task|toggle-portfolio|portfolio-touch|generate-receipts|regenerate-receipt|import-new|save-segment|holiday-prepare)/;
+const WRITE_ACTION_RE = /^(add-|delete-|edit-|quick-|bulk-(tag|portfolio|delete)|mark-received|archive-campaign|campaign-(target|add-)|remove-campaign-target|record-add-campaign|dedupe-(delete|merge|separate)|toggle-task|toggle-portfolio|portfolio-touch|generate-receipts|regenerate-receipt|import-new|save-segment|holiday-prepare)/;
 
 // Compte à accès restreint par catégorie : le serveur n'enregistre que les
 // fiches portant une de ses étiquettes/segments/groupes. Une fiche créée
@@ -701,6 +701,11 @@ let dismissedDuplicates = [];
 // Un don est rattaché à une campagne quand son "occasion" porte le nom de la
 // campagne — la saisie reste donc un simple champ Occasion.
 let campaigns = [];
+// Listes d'appel des campagnes : une ligne par contact ciblé
+// { id, campaignId, recordId, status, note, contactType, updatedAt, user }.
+// Chaque mise à jour du statut ajoute aussi une interaction sur la fiche du
+// contact (catégorie « Campagne »), pour garder tout l'historique au même endroit.
+let campaignTargets = [];
 
 const apps = [
   ["HelloAsso", "Collecter"], ["Stripe", "Collecter"], ["GoCardless", "Collecter"], ["iRaiser", "Collecter"],
@@ -1000,12 +1005,14 @@ function removeRecords(ids) {
     interactions: interactions.filter(i => ids.has(i.recordId)),
     tasks: tasks.filter(t => ids.has(t.recordId)),
     linkages: linkages.filter(l => ids.has(l.aId) || ids.has(l.bId)),
+    campaignTargets: campaignTargets.filter(t => ids.has(t.recordId)),
   };
   records = records.filter(r => !ids.has(r.id));
   payments = payments.filter(p => !ids.has(p.recordId));
   interactions = interactions.filter(i => !ids.has(i.recordId));
   tasks = tasks.filter(t => !ids.has(t.recordId));
   linkages = linkages.filter(l => !(ids.has(l.aId) || ids.has(l.bId)));
+  campaignTargets = campaignTargets.filter(t => !ids.has(t.recordId));
   ids.forEach(id => state.selection.delete(id));
   return () => {
     records = [...gone.records, ...records];
@@ -1013,6 +1020,7 @@ function removeRecords(ids) {
     interactions = [...gone.interactions, ...interactions];
     tasks = [...gone.tasks, ...tasks];
     linkages = [...gone.linkages, ...linkages];
+    campaignTargets = [...gone.campaignTargets, ...campaignTargets];
     logAudit(`Suppression annulée : ${gone.records.map(r => r.name || r.id).slice(0, 3).join(", ")}${gone.records.length > 3 ? "…" : ""}.`);
     saveCrmData();
     render();
@@ -2959,12 +2967,23 @@ function bind() {
     next?.focus();
     next?.setSelectionRange(cursor, cursor);
   });
+  document.querySelector("#campaignSearch")?.addEventListener("input", e => {
+    const cursor = e.target.selectionStart || e.target.value.length;
+    state.campaignQuery = e.target.value;
+    render();
+    const next = document.querySelector("#campaignSearch");
+    next?.focus();
+    next?.setSelectionRange(cursor, cursor);
+  });
 }
 
 function navigate(view, section, filtersOverride) {
   state.view = view;
   state.section = section || defaultSection(view);
   state.query = "";
+  state.openCampaignId = null;
+  state.campaignQuery = "";
+  state.campaignStatusFilter = "";
   state.filters = filtersOverride || defaultFilters();
   state.quick = "";
   state.selection.clear();
@@ -3101,6 +3120,15 @@ function handleAction(key, el) {
     case "edit-campaign": return openModal("campaign", { existing: campaigns.find(c => c.id === arg) });
     case "delete-campaign": return deleteCampaign(arg);
     case "archive-campaign": { const c = campaigns.find(x => x.id === arg); if (c) { c.archived = !c.archived; logAudit(`Campagne ${c.archived ? "archivée" : "réactivée"} : ${c.name}.`); saveCrmData(); render(); } return; }
+    case "open-campaign-list": navigate("pay", "Campagnes"); state.openCampaignId = arg; render(); return scrollToTop();
+    case "campaign-status-filter": state.campaignStatusFilter = decodeURIComponent(key.slice("campaign-status-filter:".length)); return render();
+    case "campaign-target": return openCampaignTarget(arg);
+    case "remove-campaign-target": return removeCampaignTarget(arg);
+    case "campaign-add-contact": return modalShell("campaignAddContact", "Liste d'appel", "Ajouter un contact à la liste",
+      `<input type="hidden" name="campaignId" value="${escapeHtml(arg)}">${pickerField("Contact à appeler", "recordId", null, true)}`, "Ajouter");
+    case "campaign-add-tag": return addCampaignTargetsBy(arg, "tags");
+    case "campaign-add-group": return addCampaignTargetsBy(arg, "groups");
+    case "record-add-campaign": return addRecordsToCampaign([recordById(arg)].filter(Boolean));
     case "open-campaign": { navigate("pay", "Tous les paiements"); state.query = decodeURIComponent(key.slice("open-campaign:".length)); return render(); }
     case "stats-year": state.statsYear = arg || ""; return render();
     case "receipts-filter": state.receiptsFilter = arg || ""; state.paymentsPage = PAGE_STEP; return render();
@@ -3147,6 +3175,8 @@ function handleAction(key, el) {
     "toggle-done-tasks": () => { state.showDoneTasks = !state.showDoneTasks; render(); },
     "bulk-tag": () => bulkTag(),
     "bulk-portfolio": () => bulkPortfolio(),
+    "bulk-campaign": () => addRecordsToCampaign(selectedRecords()),
+    "close-campaign": () => { state.openCampaignId = null; state.campaignQuery = ""; state.campaignStatusFilter = ""; render(); },
     "bulk-delete": () => bulkDelete(),
     "bulk-clear": () => { state.selection.clear(); render(); },
     "bulk-emails": () => openEmailModal(selectedRecords(), `Écrire aux ${state.selection.size} contact(s) sélectionné(s)`),
@@ -3212,11 +3242,93 @@ async function deleteLinkage(id) {
   saveCrmData();
   render();
 }
+// ---- Listes d'appel des campagnes ----------------------------------------
+function newCampaignTarget(campaignId, recordId) {
+  return { id: nextId("CT", campaignTargets), campaignId, recordId, status: "À contacter", note: "", addedAt: nowIso(), addedBy: currentUserLabel() };
+}
+// Ajoute des fiches à la liste d'une campagne (sans doublon). Renvoie le
+// nombre de contacts réellement ajoutés.
+function addTargetsToCampaign(c, list) {
+  const already = new Set(campaignTargets.filter(t => t.campaignId === c.id).map(t => t.recordId));
+  const fresh = list.filter(r => r && !already.has(r.id));
+  fresh.forEach(r => { campaignTargets.unshift(newCampaignTarget(c.id, r.id)); already.add(r.id); });
+  return fresh.length;
+}
+async function chooseCampaign(title) {
+  const active = campaigns.filter(c => !c.archived);
+  if (!active.length) { notify("Créez d'abord une campagne (Collecte › Campagnes)", true); return null; }
+  const name = await uiPrompt("Nom de la campagne", active.length === 1 ? active[0].name : "", { title, list: active.map(c => c.name), placeholder: "Ex : Gala 2027", okLabel: "Ajouter" });
+  if (!name) return null;
+  const c = active.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!c) { notify(`Aucune campagne en cours ne s'appelle « ${name} »`, true); return null; }
+  return c;
+}
+async function addRecordsToCampaign(list) {
+  if (!list.length) return;
+  const c = await chooseCampaign(list.length === 1 ? `Ajouter ${list[0].name} à une campagne` : `Ajouter ${list.length} fiches à une campagne`);
+  if (!c) return;
+  const n = addTargetsToCampaign(c, list);
+  if (!n) return notify("Déjà dans la liste de cette campagne");
+  logAudit(`${n} contact(s) ajouté(s) à la liste d'appel « ${c.name} ».`);
+  saveCrmData();
+  render();
+  notify(`${plural(n, "contact ajouté", "contacts ajoutés")} à « ${c.name} »`, false, { label: "Voir la liste", run: () => handleAction(`open-campaign-list:${c.id}`) });
+}
+async function addCampaignTargetsBy(campaignId, field) {
+  const c = campaigns.find(x => x.id === campaignId);
+  if (!c) return;
+  const values = [...new Set(records.flatMap(r => r[field] || []))].sort((a, b) => a.localeCompare(b, "fr"));
+  if (!values.length) return notify(field === "tags" ? "Aucune étiquette sur les fiches" : "Aucun groupe sur les fiches", true);
+  const label = field === "tags" ? "étiquette" : "groupe";
+  const value = await uiPrompt(`Tous les contacts qui portent ce${field === "tags" ? "tte" : ""} ${label} seront ajoutés à la liste.`, "", { title: `Ajouter par ${label}`, list: values, placeholder: values[0], okLabel: "Ajouter" });
+  if (!value) return;
+  const match = records.filter(r => (r[field] || []).some(v => v.toLowerCase() === value.toLowerCase()));
+  if (!match.length) return notify(`Aucune fiche avec ${field === "tags" ? "l'étiquette" : "le groupe"} « ${value} »`, true);
+  const n = addTargetsToCampaign(c, match);
+  if (!n) return notify("Tous ces contacts sont déjà dans la liste");
+  logAudit(`${n} contact(s) (« ${value} ») ajouté(s) à la liste d'appel « ${c.name} ».`);
+  saveCrmData();
+  render();
+  notify(`${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`);
+}
+async function removeCampaignTarget(id) {
+  const t = campaignTargets.find(x => x.id === id);
+  const rec = t && recordById(t.recordId);
+  if (!t) return;
+  if (!await uiConfirm(`Retirer ${rec ? rec.name : "ce contact"} de la liste d'appel ? L'historique déjà noté sur sa fiche est conservé.`, { title: "Retirer de la liste", okLabel: "Retirer" })) return;
+  campaignTargets = campaignTargets.filter(x => x !== t);
+  saveCrmData();
+  render();
+}
+function openCampaignTarget(id) {
+  const t = campaignTargets.find(x => x.id === id);
+  const c = t && campaigns.find(x => x.id === t.campaignId);
+  const r = t && recordById(t.recordId);
+  if (!t || !c || !r) return notify("Ligne de campagne introuvable");
+  const history = interactions.filter(i => i.recordId === r.id && i.campaignId === c.id).slice(0, 5);
+  const phone = r.phone ? `<a class="btn btn-sm" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}">${icon("phone")}${escapeHtml(r.phone)}</a>` : "";
+  const wa = whatsappNumber(r.phone);
+  modalShell("campaignTarget", c.name, r.name,
+    `<input type="hidden" name="targetId" value="${escapeHtml(t.id)}">
+     ${c.mission ? `<p class="span-2 form-note"><strong>Mission :</strong> ${escapeHtml(c.mission)}</p>` : ""}
+     ${phone || wa || r.email ? `<div class="span-2 row-actions">${phone}${wa ? `<a class="btn btn-sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon("chat")}WhatsApp</a>` : ""}${r.email ? `<a class="btn btn-sm" href="mailto:${escapeHtml(r.email)}">${icon("mail")}Email</a>` : ""}</div>` : ""}
+     ${selectField("Où en est-on ?", "status", CAMPAIGN_STATUS_NAMES, t.status && t.status !== "À contacter" ? t.status : "Pas de réponse")}
+     ${selectField("Type de contact", "type", ["Appel", "Message", "Email", "Rendez-vous"], t.contactType || "Appel")}
+     ${field("Date", "date", todayIso(), "date", "required")}
+     ${field("Rappeler le (facultatif)", "followUp", "", "date")}
+     ${textareaField("Ce qui s'est passé", "note", "", "placeholder='Ex : très content de l'invitation, vient avec sa femme, rappeler pour la table…'")}
+     ${history.length ? `<div class="span-2"><p class="mini-title">Déjà noté pour cette campagne</p><ul class="campaign-history">${history.map(i => `<li><strong>${escapeHtml(i.date || "")}</strong> · ${escapeHtml((i.label || "").split(" — ").pop())}${i.note ? ` — ${escapeHtml(i.note)}` : ""}${i.user ? ` <span class="muted">(${escapeHtml(i.user)})</span>` : ""}</li>`).join("")}</ul></div>` : ""}
+     <p class="span-2 form-note">Enregistré dans l'Activité de la fiche de ${escapeHtml(r.first || r.name)}.</p>`,
+    "Enregistrer");
+}
+
 async function deleteCampaign(id) {
   const c = campaigns.find(x => x.id === id);
   if (!c) return;
   if (!await uiConfirm(`Supprimer la campagne « ${c.name} » ? Les dons déjà enregistrés gardent leur occasion.`, { title: "Supprimer la campagne", danger: true, okLabel: "Supprimer" })) return;
   campaigns = campaigns.filter(x => x.id !== id);
+  campaignTargets = campaignTargets.filter(t => t.campaignId !== id);
+  if (state.openCampaignId === id) state.openCampaignId = null;
   logAudit(`Campagne supprimée : ${c.name}.`);
   saveCrmData();
   render();
@@ -3678,6 +3790,7 @@ function openModal(kind, options = {}) {
          <span></span>
          ${field("Début", "startDate", c?.startDate || "", "date")}
          ${field("Fin", "endDate", c?.endDate || "", "date")}
+         ${textareaField("Mission", "mission", c?.mission || "", "placeholder='Ex : inviter nos donateurs au gala du 15 mars et obtenir des promesses de don'")}
          ${textareaField("Note (facultatif)", "note", c?.note || "")}
          <p class="span-2 form-note">Un don est compté dans cette campagne quand son champ « Occasion / campagne » porte ce nom.</p>`, c ? "Enregistrer" : "Créer la campagne");
     },
@@ -3918,12 +4031,43 @@ function submitForm(event) {
       if (existing) {
         // Renommer une campagne renomme aussi l'occasion des dons déjà rattachés.
         if (existing.name !== name) payments.forEach(p => { if ((p.occasion || []).includes(existing.name)) p.occasion = p.occasion.map(o => o === existing.name ? name : o); });
-        Object.assign(existing, { name, goal: Number(data.goal || 0), startDate: data.startDate || "", endDate: data.endDate || "", note: (data.note || "").trim() });
+        Object.assign(existing, { name, goal: Number(data.goal || 0), startDate: data.startDate || "", endDate: data.endDate || "", mission: (data.mission || "").trim(), note: (data.note || "").trim() });
         logAudit(`Campagne modifiée : ${name}.`);
       } else {
-        campaigns.unshift({ id: nextId("CAMP", campaigns), name, goal: Number(data.goal || 0), startDate: data.startDate || "", endDate: data.endDate || "", note: (data.note || "").trim(), archived: false, createdAt: nowIso() });
+        const created = { id: nextId("CAMP", campaigns), name, goal: Number(data.goal || 0), startDate: data.startDate || "", endDate: data.endDate || "", mission: (data.mission || "").trim(), note: (data.note || "").trim(), archived: false, createdAt: nowIso() };
+        campaigns.unshift(created);
         logAudit(`Campagne créée : ${name}.`);
-        done.message = "Campagne créée";
+        done.message = "Campagne créée — ajoutez maintenant les contacts à appeler";
+        state.view = "pay"; state.section = "Campagnes"; state.openCampaignId = created.id;
+      }
+    },
+    campaignAddContact: () => {
+      const c = campaigns.find(x => x.id === data.campaignId);
+      const rec = recordById(data.recordId);
+      if (!c || !rec) { notify("Choisissez un contact dans la liste proposée", true); return false; }
+      if (campaignTargets.some(t => t.campaignId === c.id && t.recordId === rec.id)) { notify(`${rec.name} est déjà dans la liste`, true); return false; }
+      campaignTargets.unshift(newCampaignTarget(c.id, rec.id));
+      logAudit(`${rec.name} ajouté à la liste d'appel « ${c.name} ».`);
+      done.message = `${rec.name} ajouté à la liste`;
+    },
+    campaignTarget: () => {
+      const t = campaignTargets.find(x => x.id === data.targetId);
+      const c = t && campaigns.find(x => x.id === t.campaignId);
+      const rec = t && recordById(t.recordId);
+      if (!t || !c || !rec) { notify("Ligne de campagne introuvable", true); return false; }
+      const note = (data.note || "").trim();
+      const { display, at } = dateFromInput(data.date);
+      Object.assign(t, { status: data.status, note: note || t.note || "", contactType: data.type, updatedAt: at, user: currentUserLabel() });
+      // Report sur la fiche : une interaction dans l'Activité du contact.
+      interactions.unshift({ id: nextId("I", interactions), recordId: rec.id, date: display, at, target: rec.name, category: "Campagne", label: `${c.name} — ${data.status}`, type: data.type, note, user: currentUserLabel(), campaignId: c.id });
+      if (data.followUp) {
+        const task = buildTask(`Rappeler ${rec.name} (${c.name})`, data.followUp, rec.id);
+        if (task) tasks.unshift(task);
+      }
+      logAudit(`Campagne « ${c.name} » : ${rec.name} → ${data.status}.`);
+      done.message = data.followUp ? "Enregistré sur la fiche — rappel ajouté aux tâches" : "Enregistré sur la fiche du contact";
+      if (data.status === "A donné" || data.status === "Confirmé") {
+        done.action = { label: data.status === "A donné" ? "Saisir le don" : "Saisir une promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: data.status === "A donné" ? "Reçu" : "Promis" }) };
       }
     },
     linkage: () => {
@@ -4015,6 +4159,8 @@ async function mergeDuplicateGroup(groupKey, keepId) {
     payments.forEach(p => { if (p.recordId === other.id) p.recordId = keep.id; });
     interactions.forEach(i => { if (i.recordId === other.id) i.recordId = keep.id; });
     tasks.forEach(t => { if (t.recordId === other.id) t.recordId = keep.id; });
+    campaignTargets = campaignTargets.filter(t => !(t.recordId === other.id && campaignTargets.some(k => k.recordId === keep.id && k.campaignId === t.campaignId)));
+    campaignTargets.forEach(t => { if (t.recordId === other.id) t.recordId = keep.id; });
     linkages.forEach(l => {
       if (l.aId === other.id || (!l.aId && l.a === other.name)) { l.aId = keep.id; l.a = keep.name; }
       if (l.bId === other.id || (!l.bId && l.b === other.name)) { l.bId = keep.id; l.b = keep.name; }
@@ -4492,6 +4638,7 @@ function applyCrmData(data, fromServer = false) {
   interactionCategories = take("interactionCategories", interactionCategories, true);
   tasks = take("tasks", tasks);
   campaigns = take("campaigns", campaigns);
+  campaignTargets = take("campaignTargets", campaignTargets);
   holidayNotes = (data.holidayNotes && typeof data.holidayNotes === "object") ? data.holidayNotes : holidayNotes;
   receiptLog = take("receiptLog", receiptLog);
   dismissedDuplicates = take("dismissedDuplicates", dismissedDuplicates);
@@ -4516,6 +4663,7 @@ function normalizeLoadedData() {
   giveIds(imports, "IMP");
   giveIds(receiptLog, "RCL");
   giveIds(campaigns, "CAMP");
+  giveIds(campaignTargets, "CT");
   giveIds(auditLog, "AUD");
   giveIds(tasks, "T");
   giveIds(savedViews, "SEG");

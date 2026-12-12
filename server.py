@@ -74,6 +74,12 @@ COLLECTIONS = {
     # Campagnes de collecte (objectif + période) : les dons y sont rattachés
     # par leur "occasion", qui porte le nom de la campagne.
     "campaigns",
+    # Listes d'appel des campagnes : une ligne par contact ciblé
+    # { id, campaignId, recordId, status, note, updatedAt, user }. Séparées
+    # des campagnes pour que deux personnes qui appellent en même temps des
+    # contacts différents de la même liste n'écrasent pas le travail l'une de
+    # l'autre (synchronisation ligne par ligne).
+    "campaignTargets",
 }
 
 # Fichiers statiques que le serveur accepte de servir. Tout le reste du
@@ -632,6 +638,7 @@ def apply_scope_to_state(data, account):
     filtered["records"] = [r for r in records if r.get("id") in visible_ids]
     filtered["payments"] = [p for p in (data.get("payments") or []) if p.get("recordId") in visible_ids]
     filtered["interactions"] = [i for i in (data.get("interactions") or []) if i.get("recordId") in visible_ids]
+    filtered["campaignTargets"] = [t for t in (data.get("campaignTargets") or []) if t.get("recordId") in visible_ids]
     filtered["users"] = []
     return filtered
 
