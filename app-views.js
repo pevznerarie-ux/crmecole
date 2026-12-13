@@ -327,7 +327,8 @@ function dashCampaignsPanel() {
       const counts = campaignTargetCounts(targets);
       const todo = counts.get("À contacter") || 0;
       const recall = (counts.get("À rappeler") || 0) + (counts.get("Pas de réponse") || 0);
-      const yes = (counts.get("Confirmé") || 0) + (counts.get("A donné") || 0);
+      const yes = counts.get("Sera présent") || 0;
+      const promised = targets.filter(t => t.don === "Promesse").reduce((sum, t) => sum + Number(t.donAmount || 0), 0);
       const when = c.startDate && c.startDate >= today ? `${formatFrDateFull(c.startDate)} · J-${daysBetweenIso(today, c.startDate)}`
         : c.endDate ? `jusqu'au ${formatFrDateFull(c.endDate)}` : "";
       return `<div class="dash-campaign">
@@ -342,7 +343,8 @@ function dashCampaignsPanel() {
           <span><strong>${(targets.length - todo).toLocaleString("fr-FR")}</strong>/${targets.length} contactés</span>
           ${todo ? `<span>${plural(todo, "à contacter", "à contacter")}</span>` : ""}
           ${recall ? `<span class="text-warn">${plural(recall, "à rappeler", "à rappeler")}</span>` : ""}
-          ${yes ? `<span class="text-ok">${plural(yes, "oui", "oui")}</span>` : ""}
+          ${yes ? `<span class="text-ok">${plural(yes, "présent", "présents")}</span>` : ""}
+          ${promised ? `<span>${euro(promised)} promis</span>` : ""}
         </div>` : `<p class="muted-note">Aucun contact dans la liste d'appel.</p>`}
         <div class="row-actions">${btn(targets.length ? "Liste d'appel" : "Ajouter des contacts", `open-campaign-list:${c.id}`, "btn-sm primary-btn", "phone")}</div>
       </div>`;
@@ -996,12 +998,31 @@ const CAMPAIGN_STATUSES = [
   ["À contacter", ""],
   ["Pas de réponse", "warn"],
   ["À rappeler", "warn"],
-  ["Intéressé", "blue"],
-  ["Confirmé", "ok"],
-  ["A donné", "ok"],
-  ["Pas intéressé", "bad"],
+  ["Sera présent", "ok"],
+  ["Ne sera pas présent", "bad"],
 ];
 const CAMPAIGN_STATUS_NAMES = CAMPAIGN_STATUSES.map(([s]) => s);
+// Anciens statuts (première version) convertis au chargement.
+const CAMPAIGN_STATUS_LEGACY = { "Intéressé": "À rappeler", "Confirmé": "Sera présent", "A donné": "Sera présent", "Pas intéressé": "Ne sera pas présent" };
+// Deuxième menu : où en est le don de ce contact pour la campagne.
+const CAMPAIGN_DON_STATUSES = [
+  ["", ""],
+  ["Réfléchit", "blue"],
+  ["Promesse", "violet"],
+  ["A donné", "ok"],
+  ["Pas de don", "bad"],
+];
+const CAMPAIGN_DON_NAMES = CAMPAIGN_DON_STATUSES.map(([s]) => s);
+function campaignDonSelect(t) {
+  const current = t.don || "";
+  const tone = (CAMPAIGN_DON_STATUSES.find(([s]) => s === current) || ["", ""])[1];
+  return `<select class="status-select${tone ? ` status-${tone}` : ""}" data-ct-don="${t.id}" aria-label="Don">${CAMPAIGN_DON_NAMES.map(s => `<option value="${escapeHtml(s)}"${s === current ? " selected" : ""}>${s ? escapeHtml(s) : "Don : —"}</option>`).join("")}</select>`;
+}
+// Montant promis ou donné, modifiable directement sur la ligne.
+function campaignAmountInput(t) {
+  if (t.don !== "Promesse" && t.don !== "A donné") return "";
+  return `<label class="ct-amount" title="Montant ${t.don === "Promesse" ? "promis" : "donné"}"><input type="number" min="0" step="1" inputmode="numeric" data-ct-amount="${t.id}" value="${t.donAmount ? escapeHtml(String(t.donAmount)) : ""}" placeholder="Montant"><span>€</span></label>`;
+}
 // Menu déroulant coloré pour changer le statut directement sur la ligne.
 function campaignStatusSelect(t) {
   const current = t.status || "À contacter";
@@ -1036,12 +1057,22 @@ function campaignDetailView(c) {
   const all = campaignTargetsOf(c.id);
   const counts = campaignTargetCounts(all);
   const filter = state.campaignStatusFilter || "";
+  const donFilter = state.campaignDonFilter || "";
+  const donCounts = new Map();
+  all.forEach(t => donCounts.set(t.don || "none", (donCounts.get(t.don || "none") || 0) + 1));
+  const mineCount = all.filter(t => isInMyPortfolio(recordById(t.recordId))).length;
+  const promised = all.filter(t => t.don === "Promesse").reduce((sum, t) => sum + Number(t.donAmount || 0), 0);
+  const given = all.filter(t => t.don === "A donné").reduce((sum, t) => sum + Number(t.donAmount || 0), 0);
+  const present = counts.get("Sera présent") || 0;
   const q = normalizeSearchText(state.campaignQuery || "");
-  const order = new Map(CAMPAIGN_STATUS_NAMES.map((s, i) => [s, i]));
   const rows = all
     .filter(t => !filter || (t.status || "À contacter") === filter)
+    .filter(t => !donFilter || (donFilter === "none" ? !t.don : t.don === donFilter))
+    .filter(t => !state.campaignMine || isInMyPortfolio(recordById(t.recordId)))
     .filter(t => { if (!q) return true; const r = recordById(t.recordId); return normalizeSearchText([r.name, r.email, r.phone, r.city].join(" ")).includes(q); })
-    .sort((a, b) => (order.get(a.status || "À contacter") - order.get(b.status || "À contacter")) || recordById(a.recordId).name.localeCompare(recordById(b.recordId).name, "fr"));
+    // Tri par nom uniquement : une ligne ne change pas de place quand on
+    // modifie son statut (on la perdait de vue sur téléphone).
+    .sort((a, b) => (recordById(a.recordId).name || "").localeCompare(recordById(b.recordId).name || "", "fr"));
   const period = [c.startDate && formatFrDateFull(c.startDate), c.endDate && formatFrDateFull(c.endDate)].filter(Boolean).join(" → ");
   const s = occasionStats().get(c.name.toLowerCase());
   // Sélection pour retirer plusieurs contacts d'un coup : "tout cocher"
@@ -1059,7 +1090,10 @@ function campaignDetailView(c) {
       <button type="button" class="row-main" data-action="campaign-target:${t.id}">${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name)}</strong><span>${escapeHtml([r.phone, r.email].filter(Boolean).join(" · ") || "Pas de coordonnées")}</span>${t.note ? `<span class="campaign-row-note">${escapeHtml(t.note)}${last ? ` — ${escapeHtml(last)}` : ""}</span>` : ""}</span></button>
       <div class="campaign-row-side">
         ${campaignStatusSelect(t)}
+        ${campaignDonSelect(t)}
+        ${campaignAmountInput(t)}
         <div class="row-actions">
+          <button type="button" class="icon-btn btn-sm${isInMyPortfolio(r) ? " is-star" : ""}" data-action="toggle-portfolio:${r.id}" title="${isInMyPortfolio(r) ? "Dans mon portefeuille (cliquer pour retirer)" : "Ajouter à mon portefeuille"}">${icon("star")}</button>
           ${r.phone ? `<a class="btn btn-sm icon-btn" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}" title="Appeler">${icon("phone")}</a>` : ""}
           ${wa ? `<a class="btn btn-sm icon-btn" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="WhatsApp">${icon("chat")}</a>` : ""}
           <button type="button" class="icon-btn btn-sm" data-action="campaign-target:${t.id}" title="Ajouter une note">${icon("note")}</button>
@@ -1078,11 +1112,17 @@ function campaignDetailView(c) {
       </div>
       ${c.mission ? `<div class="campaign-mission"><span class="eyebrow">Mission</span><p>${escapeHtml(c.mission)}</p></div>` : ""}
       ${c.note ? `<p class="campaign-note">${escapeHtml(c.note)}</p>` : ""}
-      ${s && s.raised ? `<p class="muted-note">${euro(s.raised)} collectés${c.goal ? ` sur ${euro(c.goal)}` : ""} · ${plural(s.donors.size, "donateur")}</p>` : ""}
+      ${all.length ? `<div class="campaign-kpis">
+        <div><span>Seront présents</span><strong>${present.toLocaleString("fr-FR")}</strong></div>
+        <div><span>À rappeler</span><strong>${((counts.get("À rappeler") || 0) + (counts.get("Pas de réponse") || 0)).toLocaleString("fr-FR")}</strong></div>
+        <div><span>Promis</span><strong>${euro(promised)}</strong></div>
+        <div><span>Donné</span><strong>${euro(given)}</strong></div>
+      </div>` : ""}
+      ${s && s.raised ? `<p class="muted-note">${euro(s.raised)} enregistrés dans les dons${c.goal ? ` sur un objectif de ${euro(c.goal)}` : ""} · ${plural(s.donors.size, "donateur")}</p>` : ""}
     </section>
     <section class="panel">
       <div class="list-head">
-        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Changez le statut avec le menu de chaque contact, ou touchez son nom pour ajouter une note. Tout est reporté sur sa fiche.</p></div>
+        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Sur chaque contact : le statut, le don et son montant se changent directement. Touchez le nom pour ajouter une note. Tout est reporté sur sa fiche ; l'étoile le met dans votre portefeuille.</p></div>
         <div class="row-actions">
           ${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
           ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
@@ -1095,12 +1135,23 @@ function campaignDetailView(c) {
         <input class="search" id="campaignSearch" value="${escapeHtml(state.campaignQuery || "")}" placeholder="Rechercher dans la liste…" autocapitalize="off" autocorrect="off" spellcheck="false" />
       </div>
       <div class="chips campaign-chips">
+        <span class="chips-label">Statut</span>
         <button type="button" class="chip${!filter ? " active" : ""}" data-action="campaign-status-filter:">Tous <span class="chip-count">${all.length}</span></button>
         ${CAMPAIGN_STATUS_NAMES.filter(st => counts.get(st)).map(st => `<button type="button" class="chip${filter === st ? " active" : ""}" data-action="campaign-status-filter:${encodeURIComponent(st)}">${escapeHtml(st)} <span class="chip-count">${counts.get(st)}</span></button>`).join("")}
       </div>
+      <div class="chips campaign-chips">
+        <span class="chips-label">Don</span>
+        <button type="button" class="chip${!donFilter ? " active" : ""}" data-action="campaign-don-filter:">Tous</button>
+        ${CAMPAIGN_DON_NAMES.filter(Boolean).filter(d => donCounts.get(d)).map(d => `<button type="button" class="chip${donFilter === d ? " active" : ""}" data-action="campaign-don-filter:${encodeURIComponent(d)}">${escapeHtml(d)} <span class="chip-count">${donCounts.get(d)}</span></button>`).join("")}
+        ${donCounts.get("none") && donCounts.get("none") !== all.length ? `<button type="button" class="chip${donFilter === "none" ? " active" : ""}" data-action="campaign-don-filter:none">Pas encore renseigné <span class="chip-count">${donCounts.get("none")}</span></button>` : ""}
+      </div>
+      <div class="chips campaign-chips">
+        <button type="button" class="chip${state.campaignMine ? " active" : ""}" data-action="campaign-mine-filter">${icon("star")} Mon portefeuille <span class="chip-count">${mineCount}</span></button>
+      </div>
       <div class="campaign-bulk">
-        <label class="campaign-check-all"><input type="checkbox" data-ct-select-all ${allChecked ? "checked" : ""}> Tout sélectionner${filter ? ` « ${escapeHtml(filter)} »` : ""} (${rows.length})</label>
+        <label class="campaign-check-all"><input type="checkbox" data-ct-select-all ${allChecked ? "checked" : ""}> Tout sélectionner${filter || donFilter || state.campaignMine ? " (filtre en cours)" : ""} · ${rows.length}</label>
         ${sel.size ? `<div class="row-actions"><strong>${plural(sel.size, "contact sélectionné", "contacts sélectionnés")}</strong>
+          ${btn("Mon portefeuille", `campaign-selected-portfolio:${c.id}`, "btn-sm", "star")}
           ${btn("Retirer de la liste", `campaign-remove-selected:${c.id}`, "btn-sm danger-text", "trash")}
           <button type="button" class="icon-btn btn-sm" data-action="campaign-clear-selection" title="Tout désélectionner">${icon("x")}</button></div>` : ""}
       </div>
@@ -1114,9 +1165,9 @@ function campaignDetailView(c) {
 function recordCampaignsBody(r) {
   const mine = campaignTargets.filter(t => t.recordId === r.id).map(t => ({ t, c: campaigns.find(c => c.id === t.campaignId) })).filter(x => x.c);
   if (!mine.length) return `<div class="empty-state empty-small"><p>Ce contact ne fait partie d'aucune campagne.</p></div>`;
-  return `<div class="rows rows-flush">${mine.map(({ t, c }) => `<div class="row">
+  return `<div class="rows rows-flush">${mine.map(({ t, c }) => `<div class="row campaign-row">
     <button type="button" class="row-main" data-action="campaign-target:${t.id}"><span class="row-text"><strong>${escapeHtml(c.name)}</strong><span>${escapeHtml(t.note || "Pas encore contacté pour cette campagne")}</span></span></button>
-    ${campaignStatusSelect(t)}
+    <div class="campaign-row-side">${campaignStatusSelect(t)}${campaignDonSelect(t)}${campaignAmountInput(t)}</div>
   </div>`).join("")}</div>`;
 }
 

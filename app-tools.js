@@ -524,6 +524,10 @@ document.addEventListener("change", event => {
     render();
   } else if (el.matches("[data-ct-status]")) {
     setCampaignTargetStatus(el.dataset.ctStatus, el.value);
+  } else if (el.matches("[data-ct-don]")) {
+    setCampaignTargetDon(el.dataset.ctDon, el.value);
+  } else if (el.matches("[data-ct-amount]")) {
+    setCampaignTargetAmount(el.dataset.ctAmount, el.value);
   } else if (el.matches("[data-ct-select-all]")) {
     (state.ctVisible || []).forEach(id => { if (el.checked) state.ctSelection.add(id); else state.ctSelection.delete(id); });
     render();

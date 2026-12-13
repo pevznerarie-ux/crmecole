@@ -1016,3 +1016,17 @@ body.read-only .field-empty strong { visibility: hidden; }
 .form-grid .many-item input { flex: none; width: 18px; height: 18px; }
 .segment-pick { max-height: min(50vh, 400px); overflow-y: auto; }
 .segment-pick .row { padding: 10px 0; }
+/* Liste d'appel : menu Don, montant, filtres, chiffres clés */
+.status-select.status-violet { background-color: var(--violet-soft); color: var(--violet); border-color: color-mix(in srgb, var(--violet) 35%, transparent); }
+.ct-amount { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-weight: 600; color: var(--muted); }
+.ct-amount input { width: 96px; min-height: 32px; padding: 4px 8px; border-radius: 99px; font-size: 13px; text-align: right; }
+.chips-label { align-self: center; min-width: 46px; color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.campaign-chips + .campaign-chips { margin-top: -4px; }
+.campaign-chips .chip svg { width: 14px; height: 14px; }
+.icon-btn.is-star { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.icon-btn.is-star svg { fill: currentColor; }
+.campaign-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.campaign-kpis > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.campaign-kpis span { color: var(--muted); font-size: 12px; }
+.campaign-kpis strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .campaign-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -545,7 +545,7 @@ function isReadOnlyAccount() {
 // Actions qui modifient des données : masquées pour un compte Lecture seule
 // (body.read-only, voir styles.css) et bloquées ici par sécurité si l'une
 // d'elles reste atteignable.
-const WRITE_ACTION_RE = /^(add-|delete-|edit-|quick-|bulk-(tag|portfolio|delete)|mark-received|archive-campaign|campaign-(target|add-|remove-)|remove-campaign-target|record-add-campaign|dedupe-(delete|merge|separate)|toggle-task|toggle-portfolio|portfolio-touch|generate-receipts|regenerate-receipt|import-new|save-segment|holiday-prepare)/;
+const WRITE_ACTION_RE = /^(add-|delete-|edit-|quick-|bulk-(tag|portfolio|delete)|mark-received|archive-campaign|campaign-(target|add-|remove-|selected-)|remove-campaign-target|record-add-campaign|dedupe-(delete|merge|separate)|toggle-task|toggle-portfolio|portfolio-touch|generate-receipts|regenerate-receipt|import-new|save-segment|holiday-prepare)/;
 
 // Compte à accès restreint par catégorie : le serveur n'enregistre que les
 // fiches portant une de ses étiquettes/segments/groupes. Une fiche créée
@@ -3004,6 +3004,8 @@ function navigate(view, section, filtersOverride) {
   state.campaignStatusFilter = "";
   state.ctSelection.clear();
   state.segmentForCampaign = null;
+  state.campaignDonFilter = "";
+  state.campaignMine = false;
   state.filters = filtersOverride || defaultFilters();
   state.quick = "";
   state.selection.clear();
@@ -3141,6 +3143,17 @@ function handleAction(key, el) {
     case "delete-campaign": return deleteCampaign(arg);
     case "archive-campaign": { const c = campaigns.find(x => x.id === arg); if (c) { c.archived = !c.archived; logAudit(`Campagne ${c.archived ? "archivée" : "réactivée"} : ${c.name}.`); saveCrmData(); render(); } return; }
     case "open-campaign-list": navigate("pay", "Campagnes"); state.openCampaignId = arg; render(); return scrollToTop();
+    case "campaign-don-filter": state.campaignDonFilter = decodeURIComponent(key.slice("campaign-don-filter:".length)); return render();
+    case "campaign-selected-portfolio": {
+      const mine = myAgentCode();
+      if (!mine) return notify("Impossible de déterminer votre portefeuille : prénom du compte manquant.", true);
+      const list = campaignTargets.filter(t => state.ctSelection.has(t.id)).map(t => recordById(t.recordId)).filter(r => r && !isInMyPortfolio(r));
+      if (!list.length) return notify("Ces contacts sont déjà dans votre portefeuille");
+      list.forEach(r => { r.agent = mine; });
+      logAudit(`${list.length} fiche(s) ajoutée(s) au portefeuille de ${currentUserLabel()}.`);
+      saveCrmData(); render();
+      return notify(`${plural(list.length, "contact ajouté", "contacts ajoutés")} à votre portefeuille`);
+    }
     case "campaign-status-filter": state.campaignStatusFilter = decodeURIComponent(key.slice("campaign-status-filter:".length)); return render();
     case "campaign-target": return openCampaignTarget(arg);
     case "remove-campaign-target": return removeCampaignTarget(arg);
@@ -3202,7 +3215,8 @@ function handleAction(key, el) {
     "bulk-tag": () => bulkTag(),
     "bulk-portfolio": () => bulkPortfolio(),
     "bulk-campaign": () => addRecordsToCampaign(selectedRecords()),
-    "close-campaign": () => { state.ctSelection.clear(); state.openCampaignId = null; state.campaignQuery = ""; state.campaignStatusFilter = ""; render(); },
+    "campaign-mine-filter": () => { state.campaignMine = !state.campaignMine; render(); },
+    "close-campaign": () => { state.ctSelection.clear(); state.campaignDonFilter = ""; state.campaignMine = false; state.openCampaignId = null; state.campaignQuery = ""; state.campaignStatusFilter = ""; render(); },
     "bulk-delete": () => bulkDelete(),
     "bulk-clear": () => { state.selection.clear(); render(); },
     "bulk-emails": () => openEmailModal(selectedRecords(), `Écrire aux ${state.selection.size} contact(s) sélectionné(s)`),
@@ -3333,10 +3347,7 @@ function setCampaignTargetStatus(id, status) {
   render();
   saveCrmData().then(outcome => {
     if (outcome !== "ok") return;
-    const money = status === "A donné" || status === "Confirmé";
-    notify(`${rec.name} : ${status}`, false, money
-      ? { label: status === "A donné" ? "Saisir le don" : "Saisir une promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: status === "A donné" ? "Reçu" : "Promis" }) }
-      : { label: "Ajouter une note", run: () => openCampaignTarget(t.id) });
+    notify(`${rec.name} : ${status}`, false, { label: "Ajouter une note", run: () => openCampaignTarget(t.id) });
   });
 }
 // Fenêtre « Ajouter des contacts » : recherche parmi toutes les fiches, cases
@@ -3430,6 +3441,46 @@ function addSegmentToCampaign(campaignId, name, list) {
   render();
   notify(`${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`);
 }
+// Menu « Don » d'une ligne : réfléchit / promesse / a donné / pas de don.
+function setCampaignTargetDon(id, don) {
+  const t = campaignTargets.find(x => x.id === id);
+  const c = t && campaigns.find(x => x.id === t.campaignId);
+  const rec = t && recordById(t.recordId);
+  if (!t || !c || !rec) return;
+  if (isReadOnlyAccount()) { render(); return notify(READ_ONLY_MSG); }
+  if ((t.don || "") === don) return;
+  const at = nowIso();
+  Object.assign(t, { don, updatedAt: at, user: currentUserLabel() });
+  if (!don) t.donAmount = 0;
+  interactions.unshift({ id: nextId("I", interactions), recordId: rec.id, date: todayStr(), at, target: rec.name, category: "Campagne", label: `${c.name} — Don : ${don || "non renseigné"}`, type: "Note", note: "", user: currentUserLabel(), campaignId: c.id });
+  logAudit(`Campagne « ${c.name} » : don de ${rec.name} → ${don || "non renseigné"}.`);
+  render();
+  saveCrmData().then(outcome => {
+    if (outcome !== "ok") return;
+    if (don === "Promesse" || don === "A donné") {
+      notify(`${rec.name} : ${don} — indiquez le montant à côté`, false, { label: don === "A donné" ? "Saisir le don" : "Saisir la promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: don === "A donné" ? "Reçu" : "Promis", amount: t.donAmount || "" }) });
+      const input = document.querySelector(`[data-ct-amount="${t.id}"]`);
+      if (input && !t.donAmount) input.focus();
+    } else notify(`${rec.name} : ${don || "don non renseigné"}`);
+  });
+}
+function setCampaignTargetAmount(id, value) {
+  const t = campaignTargets.find(x => x.id === id);
+  const c = t && campaigns.find(x => x.id === t.campaignId);
+  const rec = t && recordById(t.recordId);
+  if (!t || !c || !rec) return;
+  if (isReadOnlyAccount()) { render(); return notify(READ_ONLY_MSG); }
+  const amount = Math.max(0, Math.round(Number(value) || 0));
+  if (amount === Number(t.donAmount || 0)) return;
+  const at = nowIso();
+  Object.assign(t, { donAmount: amount, updatedAt: at, user: currentUserLabel() });
+  interactions.unshift({ id: nextId("I", interactions), recordId: rec.id, date: todayStr(), at, target: rec.name, category: "Campagne", label: `${c.name} — ${t.don === "A donné" ? "Don" : "Promesse"} : ${euro(amount)}`, type: "Note", note: "", user: currentUserLabel(), campaignId: c.id });
+  logAudit(`Campagne « ${c.name} » : ${t.don === "A donné" ? "don" : "promesse"} de ${rec.name} = ${euro(amount)}.`);
+  render();
+  saveCrmData().then(outcome => {
+    if (outcome === "ok") notify(`${rec.name} : ${euro(amount)} ${t.don === "A donné" ? "donnés" : "promis"}`, false, { label: t.don === "A donné" ? "Saisir le don" : "Saisir la promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: t.don === "A donné" ? "Reçu" : "Promis", amount }) });
+  });
+}
 async function removeCampaignTargetList(c, list, what) {
   if (!list.length) return notify("Aucun contact à retirer", true);
   if (!await uiConfirm(`Retirer ${plural(list.length, "contact")} ${what} de la liste « ${c.name} » ?\n\nLes fiches restent dans le CRM, et l'historique déjà noté sur chaque fiche est conservé.`, { title: "Retirer de la liste", danger: true, okLabel: "Retirer" })) return;
@@ -3482,6 +3533,8 @@ function openCampaignTarget(id) {
      ${phone || wa || r.email ? `<div class="span-2 row-actions">${phone}${wa ? `<a class="btn btn-sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon("chat")}WhatsApp</a>` : ""}${r.email ? `<a class="btn btn-sm" href="mailto:${escapeHtml(r.email)}">${icon("mail")}Email</a>` : ""}</div>` : ""}
      ${selectField("Où en est-on ?", "status", CAMPAIGN_STATUS_NAMES, t.status && t.status !== "À contacter" ? t.status : "Pas de réponse")}
      ${selectField("Type de contact", "type", ["Appel", "Message", "Email", "Rendez-vous"], t.contactType || "Appel")}
+     <label>Don<select name="don">${CAMPAIGN_DON_NAMES.map(d => `<option value="${escapeHtml(d)}"${(t.don || "") === d ? " selected" : ""}>${d ? escapeHtml(d) : "Pas encore renseigné"}</option>`).join("")}</select></label>
+     ${field("Montant promis / donné (€)", "donAmount", t.donAmount || "", "number", "min='0' step='1' inputmode='numeric' placeholder='Si promesse ou don'")}
      ${field("Date", "date", todayIso(), "date", "required")}
      ${field("Rappeler le (facultatif)", "followUp", "", "date")}
      ${textareaField("Ce qui s'est passé", "note", "", "placeholder='Ex : très content de l'invitation, vient avec sa femme, rappeler pour la table…'")}
@@ -3603,7 +3656,7 @@ function occasionField(value) {
 function paymentFormBody(p, preset = {}) {
   return `
     ${selectField("Type", "type", ensureOption(PAYMENT_TYPE_OPTIONS, p?.type), p ? p.type : (preset.type || "Don"))}
-    ${field("Montant total (€)", "amount", p ? p.amount : "", "number", "min='0.01' step='0.01' required inputmode='decimal'")}
+    ${field("Montant total (€)", "amount", p ? p.amount : (preset.amount || ""), "number", "min='0.01' step='0.01' required inputmode='decimal'")}
     ${selectField("Statut", "status", ensureOption(["Reçu", "Promis"], p?.status), p ? p.status : (preset.status || "Reçu"))}
     ${selectField("Moyen", "method", ensureOption(PAYMENT_METHODS, p?.method), p ? p.method : (preset.status === "Promis" ? "Chèque" : "CB"))}
     <div data-promise-date-section${p ? " data-keep" : ""}>${field("Date de la promesse", "promiseDate", p ? (p.promiseDate || "") : todayIso(), "date")}</div>
@@ -4234,17 +4287,20 @@ function submitForm(event) {
       if (!t || !c || !rec) { notify("Ligne de campagne introuvable", true); return false; }
       const note = (data.note || "").trim();
       const { display, at } = dateFromInput(data.date);
-      Object.assign(t, { status: data.status, note: note || t.note || "", contactType: data.type, updatedAt: at, user: currentUserLabel() });
+      const don = data.don || "";
+      const donAmount = (don === "Promesse" || don === "A donné") ? Math.max(0, Math.round(Number(data.donAmount) || 0)) : 0;
+      Object.assign(t, { status: data.status, don, donAmount, note: note || t.note || "", contactType: data.type, updatedAt: at, user: currentUserLabel() });
       // Report sur la fiche : une interaction dans l'Activité du contact.
-      interactions.unshift({ id: nextId("I", interactions), recordId: rec.id, date: display, at, target: rec.name, category: "Campagne", label: `${c.name} — ${data.status}`, type: data.type, note, user: currentUserLabel(), campaignId: c.id });
+      const donLabel = don ? ` · Don : ${don}${donAmount ? ` ${euro(donAmount)}` : ""}` : "";
+      interactions.unshift({ id: nextId("I", interactions), recordId: rec.id, date: display, at, target: rec.name, category: "Campagne", label: `${c.name} — ${data.status}${donLabel}`, type: data.type, note, user: currentUserLabel(), campaignId: c.id });
       if (data.followUp) {
         const task = buildTask(`Rappeler ${rec.name} (${c.name})`, data.followUp, rec.id);
         if (task) tasks.unshift(task);
       }
       logAudit(`Campagne « ${c.name} » : ${rec.name} → ${data.status}.`);
       done.message = data.followUp ? "Enregistré sur la fiche — rappel ajouté aux tâches" : "Enregistré sur la fiche du contact";
-      if (data.status === "A donné" || data.status === "Confirmé") {
-        done.action = { label: data.status === "A donné" ? "Saisir le don" : "Saisir une promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: data.status === "A donné" ? "Reçu" : "Promis" }) };
+      if (don === "Promesse" || don === "A donné") {
+        done.action = { label: don === "A donné" ? "Saisir le don" : "Saisir la promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: don === "A donné" ? "Reçu" : "Promis", amount: donAmount || "" }) };
       }
     },
     linkage: () => {
@@ -4841,6 +4897,12 @@ function normalizeLoadedData() {
   giveIds(receiptLog, "RCL");
   giveIds(campaigns, "CAMP");
   giveIds(campaignTargets, "CT");
+  // Première version des listes d'appel : "A donné" était un statut ; il
+  // devient le don, et les autres anciens statuts sont renommés.
+  campaignTargets.forEach(t => {
+    if (t.status === "A donné" && !t.don) t.don = "A donné";
+    if (CAMPAIGN_STATUS_LEGACY[t.status]) t.status = CAMPAIGN_STATUS_LEGACY[t.status];
+  });
   giveIds(auditLog, "AUD");
   giveIds(tasks, "T");
   giveIds(savedViews, "SEG");
