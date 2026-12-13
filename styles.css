@@ -1030,3 +1030,25 @@ body.read-only .field-empty strong { visibility: hidden; }
 .campaign-kpis span { color: var(--muted); font-size: 12px; }
 .campaign-kpis strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .campaign-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Boutons indisponibles (pas de téléphone / d'email) : grisés, pas retirés */
+.is-unavailable, .is-unavailable:hover { opacity: .38; cursor: not-allowed; background: var(--surface-2); color: var(--muted); box-shadow: none; }
+/* Haut de la liste d'appel */
+.campaign-list-head { padding-bottom: 8px; }
+.campaign-add-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 20px 14px; }
+.campaign-add-or { color: var(--muted); font-size: 12.5px; margin: 0 2px; }
+.campaign-filters { display: grid; gap: 8px; padding: 0 20px 12px; }
+.campaign-filters .campaign-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; }
+.campaign-filters .chips-label { min-width: 54px; }
+.chip-star svg { width: 14px; height: 14px; }
+.chip-star.active svg { fill: currentColor; }
+.campaign-bulk { min-height: 40px; border-top: 1px solid var(--line); padding-top: 10px; }
+.modal-contact-btns > * { flex: 1 1 0; justify-content: center; }
+@media (max-width: 640px) {
+  .campaign-filters .campaign-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -20px; padding-right: 20px; }
+  .campaign-filters .campaign-chips::-webkit-scrollbar { display: none; }
+  .campaign-filters .chip { flex: none; }
+  .campaign-list-head .list-title p { display: none; }
+}
+.ct-amount-empty { width: 110px; height: 1px; }
+@media (max-width: 640px) { .ct-amount-empty { display: none; } }
+@media (min-width: 1000px) { .rows-padded > .campaign-row { flex-wrap: nowrap; } .rows-padded > .campaign-row .row-main { flex: 1 1 160px; } }

@@ -712,9 +712,9 @@ function recordPage(r) {
         </div>
       </div>
       <div class="rp-contact">
-        ${r.phone ? `<a class="btn" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}" data-action="log-contact:Appel:${r.id}">${icon("phone")}Appeler</a>` : ""}
-        ${r.email ? `<a class="btn" href="mailto:${escapeHtml(r.email)}" data-action="log-contact:Email:${r.id}">${icon("mail")}Email</a>` : ""}
-        ${wa ? `<a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener" data-action="log-contact:Message:${r.id}">${icon("chat")}WhatsApp</a>` : ""}
+        ${r.phone ? `<a class="btn" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}" data-action="log-contact:Appel:${r.id}">${icon("phone")}Appeler</a>` : `<button type="button" class="is-unavailable" disabled title="Pas de numéro de téléphone">${icon("phone")}Appeler</button>`}
+        ${r.email ? `<a class="btn" href="mailto:${escapeHtml(r.email)}" data-action="log-contact:Email:${r.id}">${icon("mail")}Email</a>` : `<button type="button" class="is-unavailable" disabled title="Pas d'adresse email">${icon("mail")}Email</button>`}
+        ${wa ? `<a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener" data-action="log-contact:Message:${r.id}">${icon("chat")}WhatsApp</a>` : `<button type="button" class="is-unavailable" disabled title="Pas de numéro pour WhatsApp">${icon("chat")}WhatsApp</button>`}
         ${!r.phone && !r.email ? `<button type="button" data-action="edit-record:email">${icon("plus")}Ajouter des coordonnées</button>` : ""}
       </div>
       ${isRecordDuplicated(r.id) ? `<div class="dup-alert">${icon("alert")}<span>Cette fiche a peut-être un doublon (même email ou même téléphone).</span>${btn("Vérifier", `dedupe-focus:${r.id}`, "btn-sm")}</div>` : ""}
@@ -1020,8 +1020,22 @@ function campaignDonSelect(t) {
 }
 // Montant promis ou donné, modifiable directement sur la ligne.
 function campaignAmountInput(t) {
-  if (t.don !== "Promesse" && t.don !== "A donné") return "";
+  // Emplacement toujours réservé (invisible sans promesse ni don) pour que
+  // les menus et boutons restent alignés d'une ligne à l'autre.
+  if (t.don !== "Promesse" && t.don !== "A donné") return `<span class="ct-amount ct-amount-empty" aria-hidden="true"></span>`;
   return `<label class="ct-amount" title="Montant ${t.don === "Promesse" ? "promis" : "donné"}"><input type="number" min="0" step="1" inputmode="numeric" data-ct-amount="${t.id}" value="${t.donAmount ? escapeHtml(String(t.donAmount)) : ""}" placeholder="Montant"><span>€</span></label>`;
+}
+// Boutons Appeler / WhatsApp / Email d'un contact : toujours affichés (pour
+// que les lignes restent alignées), mais grisés quand l'info manque.
+function contactQuickButtons(r, withLabels = false) {
+  const tel = r.phone ? String(r.phone).replace(/[^\d+]/g, "") : "";
+  const wa = whatsappNumber(r.phone);
+  const one = (ok, href, ic, label, missing, extra = "") => ok
+    ? `<a class="btn ${withLabels ? "" : "btn-sm icon-btn"}" href="${escapeHtml(href)}" title="${escapeHtml(label)}"${extra}>${icon(ic)}${withLabels ? escapeHtml(label) : ""}</a>`
+    : `<button type="button" class="${withLabels ? "" : "btn-sm icon-btn "}is-unavailable" disabled title="${escapeHtml(missing)}">${icon(ic)}${withLabels ? escapeHtml(label) : ""}</button>`;
+  return one(tel, `tel:${tel}`, "phone", "Appeler", "Pas de numéro de téléphone")
+    + one(wa, `https://wa.me/${wa}`, "chat", "WhatsApp", "Pas de numéro pour WhatsApp", ` target="_blank" rel="noopener"`)
+    + one(r.email, `mailto:${r.email || ""}`, "mail", "Email", "Pas d'adresse email");
 }
 // Menu déroulant coloré pour changer le statut directement sur la ligne.
 function campaignStatusSelect(t) {
@@ -1083,7 +1097,6 @@ function campaignDetailView(c) {
   const allChecked = rows.length > 0 && rows.every(t => sel.has(t.id));
   const row = t => {
     const r = recordById(t.recordId);
-    const wa = whatsappNumber(r.phone);
     const last = [t.updatedAt ? formatFrDateFull(t.updatedAt.slice(0, 10)) : "", t.user].filter(Boolean).join(" · ");
     return `<div class="row campaign-row${sel.has(t.id) ? " is-selected" : ""}">
       <input type="checkbox" class="campaign-check" data-ct-select="${t.id}" ${sel.has(t.id) ? "checked" : ""} aria-label="Sélectionner ${escapeHtml(r.name)}">
@@ -1094,8 +1107,7 @@ function campaignDetailView(c) {
         ${campaignAmountInput(t)}
         <div class="row-actions">
           <button type="button" class="icon-btn btn-sm${isInMyPortfolio(r) ? " is-star" : ""}" data-action="toggle-portfolio:${r.id}" title="${isInMyPortfolio(r) ? "Dans mon portefeuille (cliquer pour retirer)" : "Ajouter à mon portefeuille"}">${icon("star")}</button>
-          ${r.phone ? `<a class="btn btn-sm icon-btn" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}" title="Appeler">${icon("phone")}</a>` : ""}
-          ${wa ? `<a class="btn btn-sm icon-btn" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="WhatsApp">${icon("chat")}</a>` : ""}
+          ${contactQuickButtons(r)}
           <button type="button" class="icon-btn btn-sm" data-action="campaign-target:${t.id}" title="Ajouter une note">${icon("note")}</button>
           <button type="button" class="icon-btn btn-sm" data-action="open-record:${r.id}:Activité" title="Ouvrir la fiche">${icon("users")}</button>
           <button type="button" class="icon-btn btn-sm danger-text" data-action="remove-campaign-target:${t.id}" title="Retirer de la liste">${icon("x")}</button>
@@ -1121,19 +1133,21 @@ function campaignDetailView(c) {
       ${s && s.raised ? `<p class="muted-note">${euro(s.raised)} enregistrés dans les dons${c.goal ? ` sur un objectif de ${euro(c.goal)}` : ""} · ${plural(s.donors.size, "donateur")}</p>` : ""}
     </section>
     <section class="panel">
-      <div class="list-head">
-        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Sur chaque contact : le statut, le don et son montant se changent directement. Touchez le nom pour ajouter une note. Tout est reporté sur sa fiche ; l'étoile le met dans votre portefeuille.</p></div>
-        <div class="row-actions">
-          ${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
-          ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
-          ${btn("Par segment", `campaign-add-segment:${c.id}`, "btn-sm", "filter")}
-          ${btn("Par groupe", `campaign-add-group:${c.id}`, "btn-sm", "users")}
-          ${all.length ? btn("Retirer par étiquette", `campaign-remove-tag:${c.id}`, "btn-sm danger-text", "x") : ""}
-        </div>
+      <div class="list-head campaign-list-head">
+        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Statut, don et montant se changent directement sur chaque contact. Touchez le nom pour ajouter une note : tout est reporté sur sa fiche.</p></div>
       </div>
-      ${all.length ? `<div class="toolbar thin">
-        <input class="search" id="campaignSearch" value="${escapeHtml(state.campaignQuery || "")}" placeholder="Rechercher dans la liste…" autocapitalize="off" autocorrect="off" spellcheck="false" />
+      <div class="campaign-add-bar">
+        ${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
+        <span class="campaign-add-or">ou par</span>
+        ${btn("Étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
+        ${btn("Segment", `campaign-add-segment:${c.id}`, "btn-sm", "filter")}
+        ${btn("Groupe", `campaign-add-group:${c.id}`, "btn-sm", "users")}
       </div>
+      ${all.length ? `<div class="list-tools">
+        <label class="search-field">${icon("search")}<input class="search" id="campaignSearch" value="${escapeHtml(state.campaignQuery || "")}" placeholder="Rechercher un nom, un téléphone…" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <button type="button" class="chip chip-star${state.campaignMine ? " active" : ""}" data-action="campaign-mine-filter">${icon("star")} Mon portefeuille <span class="chip-count">${mineCount}</span></button>
+      </div>
+      <div class="campaign-filters">
       <div class="chips campaign-chips">
         <span class="chips-label">Statut</span>
         <button type="button" class="chip${!filter ? " active" : ""}" data-action="campaign-status-filter:">Tous <span class="chip-count">${all.length}</span></button>
@@ -1145,15 +1159,14 @@ function campaignDetailView(c) {
         ${CAMPAIGN_DON_NAMES.filter(Boolean).filter(d => donCounts.get(d)).map(d => `<button type="button" class="chip${donFilter === d ? " active" : ""}" data-action="campaign-don-filter:${encodeURIComponent(d)}">${escapeHtml(d)} <span class="chip-count">${donCounts.get(d)}</span></button>`).join("")}
         ${donCounts.get("none") && donCounts.get("none") !== all.length ? `<button type="button" class="chip${donFilter === "none" ? " active" : ""}" data-action="campaign-don-filter:none">Pas encore renseigné <span class="chip-count">${donCounts.get("none")}</span></button>` : ""}
       </div>
-      <div class="chips campaign-chips">
-        <button type="button" class="chip${state.campaignMine ? " active" : ""}" data-action="campaign-mine-filter">${icon("star")} Mon portefeuille <span class="chip-count">${mineCount}</span></button>
       </div>
       <div class="campaign-bulk">
         <label class="campaign-check-all"><input type="checkbox" data-ct-select-all ${allChecked ? "checked" : ""}> Tout sélectionner${filter || donFilter || state.campaignMine ? " (filtre en cours)" : ""} · ${rows.length}</label>
         ${sel.size ? `<div class="row-actions"><strong>${plural(sel.size, "contact sélectionné", "contacts sélectionnés")}</strong>
           ${btn("Mon portefeuille", `campaign-selected-portfolio:${c.id}`, "btn-sm", "star")}
           ${btn("Retirer de la liste", `campaign-remove-selected:${c.id}`, "btn-sm danger-text", "trash")}
-          <button type="button" class="icon-btn btn-sm" data-action="campaign-clear-selection" title="Tout désélectionner">${icon("x")}</button></div>` : ""}
+          <button type="button" class="icon-btn btn-sm" data-action="campaign-clear-selection" title="Tout désélectionner">${icon("x")}</button></div>`
+          : btn("Retirer par étiquette", `campaign-remove-tag:${c.id}`, "btn-sm link-btn danger-text", "x")}
       </div>
       ${rows.length ? `<div class="rows rows-padded">${rows.map(row).join("")}</div>` : `<div class="empty-state empty-small"><p>Aucun contact ne correspond.</p></div>`}`
       : `<div class="empty-state"><span class="empty-ic">${icon("phone", 22)}</span><p>La liste est vide. Ajoutez les contacts à appeler un par un, par étiquette ou par groupe — ou sélectionnez des fiches dans Contacts puis « Campagne ».</p>${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "primary-btn")}</div>`}

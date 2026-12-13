@@ -3525,19 +3525,17 @@ function openCampaignTarget(id) {
   const r = t && recordById(t.recordId);
   if (!t || !c || !r) return notify("Ligne de campagne introuvable");
   const history = interactions.filter(i => i.recordId === r.id && i.campaignId === c.id).slice(0, 5);
-  const phone = r.phone ? `<a class="btn btn-sm" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}">${icon("phone")}${escapeHtml(r.phone)}</a>` : "";
-  const wa = whatsappNumber(r.phone);
   modalShell("campaignTarget", c.name, r.name,
     `<input type="hidden" name="targetId" value="${escapeHtml(t.id)}">
      ${c.mission ? `<p class="span-2 form-note"><strong>Mission :</strong> ${escapeHtml(c.mission)}</p>` : ""}
-     ${phone || wa || r.email ? `<div class="span-2 row-actions">${phone}${wa ? `<a class="btn btn-sm" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon("chat")}WhatsApp</a>` : ""}${r.email ? `<a class="btn btn-sm" href="mailto:${escapeHtml(r.email)}">${icon("mail")}Email</a>` : ""}</div>` : ""}
+     <div class="span-2 row-actions modal-contact-btns">${contactQuickButtons(r, true)}</div>
      ${selectField("Où en est-on ?", "status", CAMPAIGN_STATUS_NAMES, t.status && t.status !== "À contacter" ? t.status : "Pas de réponse")}
      ${selectField("Type de contact", "type", ["Appel", "Message", "Email", "Rendez-vous"], t.contactType || "Appel")}
      <label>Don<select name="don">${CAMPAIGN_DON_NAMES.map(d => `<option value="${escapeHtml(d)}"${(t.don || "") === d ? " selected" : ""}>${d ? escapeHtml(d) : "Pas encore renseigné"}</option>`).join("")}</select></label>
      ${field("Montant promis / donné (€)", "donAmount", t.donAmount || "", "number", "min='0' step='1' inputmode='numeric' placeholder='Si promesse ou don'")}
      ${field("Date", "date", todayIso(), "date", "required")}
      ${field("Rappeler le (facultatif)", "followUp", "", "date")}
-     ${textareaField("Ce qui s'est passé", "note", "", "placeholder='Ex : très content de l'invitation, vient avec sa femme, rappeler pour la table…'")}
+     ${textareaField("Ce qui s'est passé", "note", "", `placeholder="Ex : très content de l'invitation, vient avec sa femme, rappeler pour la table…"`)}
      ${history.length ? `<div class="span-2"><p class="mini-title">Déjà noté pour cette campagne</p><ul class="campaign-history">${history.map(i => `<li><strong>${escapeHtml(i.date || "")}</strong> · ${escapeHtml((i.label || "").split(" — ").pop())}${i.note ? ` — ${escapeHtml(i.note)}` : ""}${i.user ? ` <span class="muted">(${escapeHtml(i.user)})</span>` : ""}</li>`).join("")}</ul></div>` : ""}
      <p class="span-2 form-note">Enregistré dans l'Activité de la fiche de ${escapeHtml(r.first || r.name)}.</p>`,
     "Enregistrer");
