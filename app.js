@@ -3127,8 +3127,7 @@ function handleAction(key, el) {
     case "campaign-status-filter": state.campaignStatusFilter = decodeURIComponent(key.slice("campaign-status-filter:".length)); return render();
     case "campaign-target": return openCampaignTarget(arg);
     case "remove-campaign-target": return removeCampaignTarget(arg);
-    case "campaign-add-contact": return modalShell("campaignAddContact", "Liste d'appel", "Ajouter un contact à la liste",
-      `<input type="hidden" name="campaignId" value="${escapeHtml(arg)}">${pickerField("Contact à appeler", "recordId", null, true)}`, "Ajouter");
+    case "campaign-add-contact": return openCampaignAddMany(arg);
     case "campaign-add-tag": return addCampaignTargetsBy(arg, "tags");
     case "campaign-remove-tag": return removeCampaignTargetsByTag(arg);
     case "campaign-remove-selected": return removeSelectedCampaignTargets(arg);
@@ -3318,6 +3317,49 @@ function setCampaignTargetStatus(id, status) {
       ? { label: status === "A donné" ? "Saisir le don" : "Saisir une promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: status === "A donné" ? "Reçu" : "Promis" }) }
       : { label: "Ajouter une note", run: () => openCampaignTarget(t.id) });
   });
+}
+// Fenêtre « Ajouter des contacts » : recherche parmi toutes les fiches, cases
+// à cocher, et la sélection est gardée quand on change de recherche.
+function openCampaignAddMany(campaignId) {
+  const c = campaigns.find(x => x.id === campaignId);
+  if (!c) return;
+  const already = new Set(campaignTargets.filter(t => t.campaignId === c.id).map(t => t.recordId));
+  const pool = records.filter(r => !already.has(r.id)).sort((a, b) => (a.name || "").localeCompare(b.name || "", "fr"));
+  const picked = new Set();
+  const MAX = 150;
+  modalShell("campaignAddMany", c.name, "Ajouter des contacts à la liste",
+    `<input type="hidden" name="campaignId" value="${escapeHtml(c.id)}">
+     <input type="hidden" name="ids" value="">
+     <label class="span-2">Rechercher<input type="text" data-many-search autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Nom, email, téléphone, ville, étiquette…"></label>
+     <div class="span-2 many-bar"><label class="campaign-check-all"><input type="checkbox" data-many-all> Tout cocher</label><span data-many-count class="muted"></span></div>
+     <div class="span-2 many-list" data-many-list></div>`, "Ajouter");
+  const root = dialogContent();
+  const form = root.querySelector("form");
+  const listEl = root.querySelector("[data-many-list]");
+  const search = root.querySelector("[data-many-search]");
+  const allBox = root.querySelector("[data-many-all]");
+  const countEl = root.querySelector("[data-many-count]");
+  const submit = form.querySelector('button[type="submit"]');
+  let shown = [];
+  const sync = () => {
+    form.elements.ids.value = [...picked].join(",");
+    submit.textContent = picked.size ? `Ajouter (${picked.size})` : "Ajouter";
+    allBox.checked = shown.length > 0 && shown.every(r => picked.has(r.id));
+  };
+  const draw = () => {
+    const q = normalizeSearchText(search.value.trim());
+    const match = q ? pool.filter(r => normalizeSearchText([r.name, r.email, r.phone, r.city, ...(r.tags || []), ...(r.groups || [])].join(" ")).includes(q)) : pool;
+    shown = match.slice(0, MAX);
+    countEl.textContent = match.length > MAX ? `${MAX} premiers sur ${match.length.toLocaleString("fr-FR")} — affinez la recherche` : plural(match.length, "contact");
+    listEl.innerHTML = shown.length ? shown.map(r => `<label class="many-item"><input type="checkbox" value="${escapeHtml(r.id)}"${picked.has(r.id) ? " checked" : ""}>${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name || "(sans nom)")}</strong><span>${escapeHtml([r.phone, r.email, r.city].filter(Boolean).join(" · ") || r.kind)}</span></span></label>`).join("")
+      : `<p class="muted-note">${pool.length ? "Aucun contact ne correspond." : "Tous les contacts sont déjà dans la liste."}</p>`;
+    sync();
+  };
+  listEl.addEventListener("change", e => { const box = e.target; if (box.type !== "checkbox") return; if (box.checked) picked.add(box.value); else picked.delete(box.value); sync(); });
+  allBox.addEventListener("change", () => { shown.forEach(r => { if (allBox.checked) picked.add(r.id); else picked.delete(r.id); }); draw(); });
+  search.addEventListener("input", draw);
+  search.addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
+  draw();
 }
 async function removeCampaignTargetList(c, list, what) {
   if (!list.length) return notify("Aucun contact à retirer", true);
@@ -4097,6 +4139,15 @@ function submitForm(event) {
         done.message = "Campagne créée — ajoutez maintenant les contacts à appeler";
         state.view = "pay"; state.section = "Campagnes"; state.openCampaignId = created.id;
       }
+    },
+    campaignAddMany: () => {
+      const c = campaigns.find(x => x.id === data.campaignId);
+      const list = String(data.ids || "").split(",").map(id => recordById(id)).filter(Boolean);
+      if (!c) return false;
+      if (!list.length) { notify("Cochez au moins un contact", true); return false; }
+      const n = addTargetsToCampaign(c, list);
+      logAudit(`${n} contact(s) ajouté(s) à la liste d'appel « ${c.name} ».`);
+      done.message = `${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`;
     },
     campaignAddContact: () => {
       const c = campaigns.find(x => x.id === data.campaignId);

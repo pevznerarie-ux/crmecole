@@ -1084,7 +1084,7 @@ function campaignDetailView(c) {
       <div class="list-head">
         <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Changez le statut avec le menu de chaque contact, ou touchez son nom pour ajouter une note. Tout est reporté sur sa fiche.</p></div>
         <div class="row-actions">
-          ${btn("Contact", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
+          ${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
           ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
           ${btn("Par groupe", `campaign-add-group:${c.id}`, "btn-sm", "layers")}
           ${all.length ? btn("Retirer par étiquette", `campaign-remove-tag:${c.id}`, "btn-sm danger-text", "x") : ""}
@@ -1104,7 +1104,7 @@ function campaignDetailView(c) {
           <button type="button" class="icon-btn btn-sm" data-action="campaign-clear-selection" title="Tout désélectionner">${icon("x")}</button></div>` : ""}
       </div>
       ${rows.length ? `<div class="rows rows-padded">${rows.map(row).join("")}</div>` : `<div class="empty-state empty-small"><p>Aucun contact ne correspond.</p></div>`}`
-      : `<div class="empty-state"><span class="empty-ic">${icon("phone", 22)}</span><p>La liste est vide. Ajoutez les contacts à appeler un par un, par étiquette ou par groupe — ou sélectionnez des fiches dans Contacts puis « Campagne ».</p>${btn("Ajouter un contact", `campaign-add-contact:${c.id}`, "primary-btn")}</div>`}
+      : `<div class="empty-state"><span class="empty-ic">${icon("phone", 22)}</span><p>La liste est vide. Ajoutez les contacts à appeler un par un, par étiquette ou par groupe — ou sélectionnez des fiches dans Contacts puis « Campagne ».</p>${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "primary-btn")}</div>`}
     </section>
   </div>`;
 }

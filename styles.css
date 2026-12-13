@@ -1007,3 +1007,10 @@ body.read-only .field-empty strong { visibility: hidden; }
 /* Dans une fenêtre, la liste de recherche s'ouvre sous le champ au lieu de
    flotter (sinon elle était coupée par le bas de la fenêtre sur téléphone). */
 .modal .picker-results { position: static; margin-top: 6px; box-shadow: none; }
+/* Fenêtre « Ajouter des contacts » d'une liste d'appel */
+.form-grid .many-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.many-list { display: grid; max-height: min(52vh, 420px); overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.form-grid .many-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); cursor: pointer; font-weight: 400; }
+.form-grid .many-item:first-child { border-top: 0; }
+.form-grid .many-item:has(input:checked) { background: var(--accent-soft); }
+.form-grid .many-item input { flex: none; width: 18px; height: 18px; }
