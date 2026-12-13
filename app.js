@@ -3297,6 +3297,28 @@ async function addCampaignTargetsBy(campaignId, field) {
   render();
   notify(`${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`);
 }
+// Changement rapide de statut depuis le menu déroulant d'une ligne : le
+// statut est mis à jour et une interaction est ajoutée sur la fiche.
+function setCampaignTargetStatus(id, status) {
+  const t = campaignTargets.find(x => x.id === id);
+  const c = t && campaigns.find(x => x.id === t.campaignId);
+  const rec = t && recordById(t.recordId);
+  if (!t || !c || !rec) return;
+  if (isReadOnlyAccount()) { render(); return notify(READ_ONLY_MSG); }
+  if ((t.status || "À contacter") === status) return;
+  const at = nowIso();
+  Object.assign(t, { status, updatedAt: at, user: currentUserLabel() });
+  interactions.unshift({ id: nextId("I", interactions), recordId: rec.id, date: todayStr(), at, target: rec.name, category: "Campagne", label: `${c.name} — ${status}`, type: t.contactType || "Appel", note: "", user: currentUserLabel(), campaignId: c.id });
+  logAudit(`Campagne « ${c.name} » : ${rec.name} → ${status}.`);
+  render();
+  saveCrmData().then(outcome => {
+    if (outcome !== "ok") return;
+    const money = status === "A donné" || status === "Confirmé";
+    notify(`${rec.name} : ${status}`, false, money
+      ? { label: status === "A donné" ? "Saisir le don" : "Saisir une promesse", run: () => openQuickForRecord(rec.id, "payment", { occasion: c.name, status: status === "A donné" ? "Reçu" : "Promis" }) }
+      : { label: "Ajouter une note", run: () => openCampaignTarget(t.id) });
+  });
+}
 async function removeCampaignTargetList(c, list, what) {
   if (!list.length) return notify("Aucun contact à retirer", true);
   if (!await uiConfirm(`Retirer ${plural(list.length, "contact")} ${what} de la liste « ${c.name} » ?\n\nLes fiches restent dans le CRM, et l'historique déjà noté sur chaque fiche est conservé.`, { title: "Retirer de la liste", danger: true, okLabel: "Retirer" })) return;

@@ -522,6 +522,8 @@ document.addEventListener("change", event => {
   } else if (el.matches("[data-ct-select]")) {
     if (el.checked) state.ctSelection.add(el.dataset.ctSelect); else state.ctSelection.delete(el.dataset.ctSelect);
     render();
+  } else if (el.matches("[data-ct-status]")) {
+    setCampaignTargetStatus(el.dataset.ctStatus, el.value);
   } else if (el.matches("[data-ct-select-all]")) {
     (state.ctVisible || []).forEach(id => { if (el.checked) state.ctSelection.add(id); else state.ctSelection.delete(id); });
     render();

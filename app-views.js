@@ -1002,6 +1002,12 @@ const CAMPAIGN_STATUSES = [
   ["Pas intéressé", "bad"],
 ];
 const CAMPAIGN_STATUS_NAMES = CAMPAIGN_STATUSES.map(([s]) => s);
+// Menu déroulant coloré pour changer le statut directement sur la ligne.
+function campaignStatusSelect(t) {
+  const current = t.status || "À contacter";
+  const tone = (CAMPAIGN_STATUSES.find(([s]) => s === current) || ["", ""])[1];
+  return `<select class="status-select${tone ? ` status-${tone}` : ""}" data-ct-status="${t.id}" aria-label="Statut">${CAMPAIGN_STATUS_NAMES.map(s => `<option value="${escapeHtml(s)}"${s === current ? " selected" : ""}>${escapeHtml(s)}</option>`).join("")}</select>`;
+}
 function campaignStatusBadge(status) {
   const found = CAMPAIGN_STATUSES.find(([s]) => s === status);
   return toneBadge(status || "À contacter", found ? found[1] : "");
@@ -1052,11 +1058,11 @@ function campaignDetailView(c) {
       <input type="checkbox" class="campaign-check" data-ct-select="${t.id}" ${sel.has(t.id) ? "checked" : ""} aria-label="Sélectionner ${escapeHtml(r.name)}">
       <button type="button" class="row-main" data-action="campaign-target:${t.id}">${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name)}</strong><span>${escapeHtml([r.phone, r.email].filter(Boolean).join(" · ") || "Pas de coordonnées")}</span>${t.note ? `<span class="campaign-row-note">${escapeHtml(t.note)}${last ? ` — ${escapeHtml(last)}` : ""}</span>` : ""}</span></button>
       <div class="campaign-row-side">
-        ${campaignStatusBadge(t.status)}
+        ${campaignStatusSelect(t)}
         <div class="row-actions">
           ${r.phone ? `<a class="btn btn-sm icon-btn" href="tel:${escapeHtml(String(r.phone).replace(/[^\d+]/g, ""))}" title="Appeler">${icon("phone")}</a>` : ""}
           ${wa ? `<a class="btn btn-sm icon-btn" href="https://wa.me/${wa}" target="_blank" rel="noopener" title="WhatsApp">${icon("chat")}</a>` : ""}
-          ${btn("Mettre à jour", `campaign-target:${t.id}`, "btn-sm primary-btn")}
+          <button type="button" class="icon-btn btn-sm" data-action="campaign-target:${t.id}" title="Ajouter une note">${icon("note")}</button>
           <button type="button" class="icon-btn btn-sm" data-action="open-record:${r.id}:Activité" title="Ouvrir la fiche">${icon("users")}</button>
           <button type="button" class="icon-btn btn-sm danger-text" data-action="remove-campaign-target:${t.id}" title="Retirer de la liste">${icon("x")}</button>
         </div>
@@ -1076,7 +1082,7 @@ function campaignDetailView(c) {
     </section>
     <section class="panel">
       <div class="list-head">
-        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Cliquez sur un contact pour noter ce qui s'est passé : c'est reporté sur sa fiche.</p></div>
+        <div class="list-title"><h2>Liste d'appel · ${plural(all.length, "contact")}</h2><p>Changez le statut avec le menu de chaque contact, ou touchez son nom pour ajouter une note. Tout est reporté sur sa fiche.</p></div>
         <div class="row-actions">
           ${btn("Contact", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
           ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
@@ -1109,7 +1115,7 @@ function recordCampaignsBody(r) {
   if (!mine.length) return `<div class="empty-state empty-small"><p>Ce contact ne fait partie d'aucune campagne.</p></div>`;
   return `<div class="rows rows-flush">${mine.map(({ t, c }) => `<div class="row">
     <button type="button" class="row-main" data-action="campaign-target:${t.id}"><span class="row-text"><strong>${escapeHtml(c.name)}</strong><span>${escapeHtml(t.note || "Pas encore contacté pour cette campagne")}</span></span></button>
-    ${campaignStatusBadge(t.status)}
+    ${campaignStatusSelect(t)}
   </div>`).join("")}</div>`;
 }
 
