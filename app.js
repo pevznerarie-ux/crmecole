@@ -3326,7 +3326,7 @@ function openCampaignAddMany(campaignId) {
   const already = new Set(campaignTargets.filter(t => t.campaignId === c.id).map(t => t.recordId));
   const pool = records.filter(r => !already.has(r.id)).sort((a, b) => (a.name || "").localeCompare(b.name || "", "fr"));
   const picked = new Set();
-  const MAX = 150;
+  const CHUNK = 200;
   modalShell("campaignAddMany", c.name, "Ajouter des contacts à la liste",
     `<input type="hidden" name="campaignId" value="${escapeHtml(c.id)}">
      <input type="hidden" name="ids" value="">
@@ -3340,23 +3340,39 @@ function openCampaignAddMany(campaignId) {
   const allBox = root.querySelector("[data-many-all]");
   const countEl = root.querySelector("[data-many-count]");
   const submit = form.querySelector('button[type="submit"]');
-  let shown = [];
+  // match : tous les contacts trouvés ; ils s'affichent par paquets au fil du
+  // défilement (des milliers de lignes d'un coup ralentiraient le téléphone),
+  // mais « Tout cocher » porte bien sur tous.
+  let match = [];
+  let rendered = 0;
+  const itemHtml = r => `<label class="many-item"><input type="checkbox" value="${escapeHtml(r.id)}"${picked.has(r.id) ? " checked" : ""}>${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name || "(sans nom)")}</strong><span>${escapeHtml([r.phone, r.email, r.city].filter(Boolean).join(" · ") || r.kind)}</span></span></label>`;
   const sync = () => {
     form.elements.ids.value = [...picked].join(",");
-    submit.textContent = picked.size ? `Ajouter (${picked.size})` : "Ajouter";
-    allBox.checked = shown.length > 0 && shown.every(r => picked.has(r.id));
+    submit.textContent = picked.size ? `Ajouter (${picked.size.toLocaleString("fr-FR")})` : "Ajouter";
+    allBox.checked = match.length > 0 && match.every(r => picked.has(r.id));
+    countEl.textContent = `${plural(match.length, "contact")}${picked.size ? ` · ${picked.size.toLocaleString("fr-FR")} coché(s)` : ""}`;
+  };
+  const more = () => {
+    if (rendered >= match.length) return;
+    listEl.insertAdjacentHTML("beforeend", match.slice(rendered, rendered + CHUNK).map(itemHtml).join(""));
+    rendered = Math.min(match.length, rendered + CHUNK);
   };
   const draw = () => {
     const q = normalizeSearchText(search.value.trim());
-    const match = q ? pool.filter(r => normalizeSearchText([r.name, r.email, r.phone, r.city, ...(r.tags || []), ...(r.groups || [])].join(" ")).includes(q)) : pool;
-    shown = match.slice(0, MAX);
-    countEl.textContent = match.length > MAX ? `${MAX} premiers sur ${match.length.toLocaleString("fr-FR")} — affinez la recherche` : plural(match.length, "contact");
-    listEl.innerHTML = shown.length ? shown.map(r => `<label class="many-item"><input type="checkbox" value="${escapeHtml(r.id)}"${picked.has(r.id) ? " checked" : ""}>${avatar(r, "sm")}<span class="row-text"><strong>${escapeHtml(r.name || "(sans nom)")}</strong><span>${escapeHtml([r.phone, r.email, r.city].filter(Boolean).join(" · ") || r.kind)}</span></span></label>`).join("")
-      : `<p class="muted-note">${pool.length ? "Aucun contact ne correspond." : "Tous les contacts sont déjà dans la liste."}</p>`;
+    match = q ? pool.filter(r => normalizeSearchText([r.name, r.email, r.phone, r.city, ...(r.tags || []), ...(r.groups || [])].join(" ")).includes(q)) : pool;
+    rendered = 0;
+    listEl.innerHTML = match.length ? "" : `<p class="muted-note">${pool.length ? "Aucun contact ne correspond." : "Tous les contacts sont déjà dans la liste."}</p>`;
+    listEl.scrollTop = 0;
+    more();
     sync();
   };
+  listEl.addEventListener("scroll", () => { if (listEl.scrollTop + listEl.clientHeight > listEl.scrollHeight - 300) more(); });
   listEl.addEventListener("change", e => { const box = e.target; if (box.type !== "checkbox") return; if (box.checked) picked.add(box.value); else picked.delete(box.value); sync(); });
-  allBox.addEventListener("change", () => { shown.forEach(r => { if (allBox.checked) picked.add(r.id); else picked.delete(r.id); }); draw(); });
+  allBox.addEventListener("change", () => {
+    match.forEach(r => { if (allBox.checked) picked.add(r.id); else picked.delete(r.id); });
+    listEl.querySelectorAll('input[type="checkbox"]').forEach(box => { box.checked = picked.has(box.value); });
+    sync();
+  });
   search.addEventListener("input", draw);
   search.addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
   draw();
