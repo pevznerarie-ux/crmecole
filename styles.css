@@ -987,3 +987,13 @@ body.read-only .field-empty strong { visibility: hidden; }
 .campaign-check-all { display: flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
 .campaign-check { flex: none; width: 18px; height: 18px; }
 .campaign-row.is-selected { background: var(--accent-soft); }
+/* Campagnes en cours sur le tableau de bord */
+.text-ok { color: var(--ok); }
+.dash-campaign-list { display: grid; gap: 12px; }
+.dash-campaign { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.dash-campaign-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.dash-campaign-name { padding: 0; min-height: 0; font-size: 15px; }
+.dash-campaign-mission { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.dash-campaign-money { display: grid; gap: 6px; font-size: 13px; }
+.dash-campaign-calls { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.dash-campaign-calls strong { color: var(--ink); }

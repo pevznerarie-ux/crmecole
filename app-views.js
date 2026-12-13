@@ -311,6 +311,45 @@ function dashPledgesPanel(c) {
   </section>`;
 }
 
+// Campagnes en cours sur le tableau de bord (masqué s'il n'y en a aucune) :
+// avancement de la collecte et de la liste d'appel, accès direct à la liste.
+function dashCampaignsPanel() {
+  const today = todayIso();
+  const list = campaigns.filter(c => !c.archived && !(c.endDate && c.endDate < today));
+  if (!list.length) return "";
+  const stats = occasionStats();
+  return `<section class="panel dash-card dash-campaigns">
+    ${sectionHead(list.length > 1 ? `${list.length} campagnes en cours` : "Campagne en cours", btn("Toutes les campagnes", "goto-campaigns", "link-btn"), "")}
+    <div class="dash-campaign-list">${list.map(c => {
+      const s = stats.get(c.name.toLowerCase()) || { raised: 0 };
+      const goal = Number(c.goal || 0);
+      const targets = campaignTargetsOf(c.id);
+      const counts = campaignTargetCounts(targets);
+      const todo = counts.get("À contacter") || 0;
+      const recall = (counts.get("À rappeler") || 0) + (counts.get("Pas de réponse") || 0);
+      const yes = (counts.get("Confirmé") || 0) + (counts.get("A donné") || 0);
+      const when = c.startDate && c.startDate >= today ? `${formatFrDateFull(c.startDate)} · J-${daysBetweenIso(today, c.startDate)}`
+        : c.endDate ? `jusqu'au ${formatFrDateFull(c.endDate)}` : "";
+      return `<div class="dash-campaign">
+        <div class="dash-campaign-head">
+          <button type="button" class="link-btn dash-campaign-name" data-action="open-campaign-list:${c.id}"><strong>${escapeHtml(c.name)}</strong></button>
+          ${when ? `<span class="muted">${escapeHtml(when)}</span>` : ""}
+        </div>
+        ${c.mission ? `<p class="dash-campaign-mission">${escapeHtml(c.mission)}</p>` : ""}
+        ${goal ? `<div class="dash-campaign-money"><span><strong>${euro(s.raised)}</strong> sur ${euro(goal)}</span>${progressBar(s.raised / goal, s.raised >= goal ? "ok" : "")}</div>`
+          : s.raised ? `<p class="muted-note">${euro(s.raised)} collectés</p>` : ""}
+        ${targets.length ? `<div class="dash-campaign-calls">
+          <span><strong>${(targets.length - todo).toLocaleString("fr-FR")}</strong>/${targets.length} contactés</span>
+          ${todo ? `<span>${plural(todo, "à contacter", "à contacter")}</span>` : ""}
+          ${recall ? `<span class="text-warn">${plural(recall, "à rappeler", "à rappeler")}</span>` : ""}
+          ${yes ? `<span class="text-ok">${plural(yes, "oui", "oui")}</span>` : ""}
+        </div>` : `<p class="muted-note">Aucun contact dans la liste d'appel.</p>`}
+        <div class="row-actions">${btn(targets.length ? "Liste d'appel" : "Ajouter des contacts", `open-campaign-list:${c.id}`, "btn-sm primary-btn", "phone")}</div>
+      </div>`;
+    }).join("")}</div>
+  </section>`;
+}
+
 function dashLapsedPanel(c) {
   const list = records.filter(r => { const m = recordMetrics(r); return m.lastYear > 0 && m.thisYear === 0; })
     .sort((a, b) => recordMetrics(b).lastYear - recordMetrics(a).lastYear);
@@ -385,6 +424,7 @@ function home() {
 
     <div class="dash-grid">
       <div class="dash-col dash-col-main">
+        ${dashCampaignsPanel()}
         <section class="panel dash-card dash-chart">
           ${sectionHead("Collecte sur 12 mois", btn("Statistiques", "goto-stats", "link-btn"), "")}
           ${hasGiving ? `${barChart(series, { label: "Montants reçus par mois sur les 12 derniers mois" })}
