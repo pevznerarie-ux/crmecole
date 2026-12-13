@@ -1014,3 +1014,5 @@ body.read-only .field-empty strong { visibility: hidden; }
 .form-grid .many-item:first-child { border-top: 0; }
 .form-grid .many-item:has(input:checked) { background: var(--accent-soft); }
 .form-grid .many-item input { flex: none; width: 18px; height: 18px; }
+.segment-pick { max-height: min(50vh, 400px); overflow-y: auto; }
+.segment-pick .row { padding: 10px 0; }

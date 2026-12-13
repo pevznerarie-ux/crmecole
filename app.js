@@ -2489,7 +2489,8 @@ function filterCheckGroup(legend, key, options, labelFn) {
 function filtersDrawerBody() {
   const f = activeFilters();
   const payStatusLabels = { paye: "Déjà payé", attente: "En attente" };
-  return `<p class="muted-note">Les critères se combinent entre eux ; dans une même liste, cocher plusieurs cases élargit le résultat.</p>
+  const forCampaign = state.segmentForCampaign ? campaigns.find(c => c.id === state.segmentForCampaign) : null;
+  return `${forCampaign ? `<div class="campaign-mission"><p>Choisissez vos critères puis « Créer le segment et l'ajouter » (en bas) : ses contacts seront ajoutés à la liste d'appel « ${escapeHtml(forCampaign.name)} ».</p></div>` : ""}<p class="muted-note">Les critères se combinent entre eux ; dans une même liste, cocher plusieurs cases élargit le résultat.</p>
     <fieldset class="filter-group">
       <legend>Montant total donné</legend>
       <div class="filter-range-row">
@@ -2527,7 +2528,7 @@ function filtersDrawerBody() {
     ${filterCheckGroup("Segment historique (étiquette libre)", "segments", distinctLegacySegmentTags())}
     <div class="filter-drawer-actions">
       ${action("Réinitialiser", "reset-filters-only")}
-      ${action("Créer un segment", "save-segment")}
+      ${action(forCampaign ? "Créer le segment et l'ajouter" : "Créer un segment", "save-segment", forCampaign ? "primary-btn" : "")}
       ${action(`Voir ${sortedRecords(state.section === "Structures" ? "Structure" : "Contact").length.toLocaleString("fr-FR")} fiche(s)`, "close-drawer", "primary-btn")}
     </div>`;
 }
@@ -2570,11 +2571,26 @@ async function saveCurrentFiltersAsSegment() {
   if (!filtersAreActive(f)) { notify("Choisissez au moins un critère dans les filtres avant d'enregistrer un segment"); state.drawer = "filters"; render(); return; }
   const name = await uiPrompt("Nom du segment", "", { title: "Enregistrer comme segment", placeholder: "Ex : Donateurs fidèles Beth Mena'hem", okLabel: "Enregistrer" });
   if (!name) return;
-  savedViews.push({ id: nextId("SEG", savedViews), name, filters: { ...f }, createdAt: new Date().toISOString() });
+  const seg = { id: nextId("SEG", savedViews), name, filters: { ...f }, createdAt: new Date().toISOString() };
+  savedViews.push(seg);
   logAudit(`Segment enregistré : ${name}.`);
+  const c = state.segmentForCampaign ? campaigns.find(x => x.id === state.segmentForCampaign) : null;
+  state.segmentForCampaign = null;
+  if (c) {
+    const n = addTargetsToCampaign(c, segmentRecords(seg));
+    logAudit(`${n} contact(s) du segment « ${name} » ajouté(s) à la liste d'appel « ${c.name} ».`);
+    saveCrmData();
+    handleAction(`open-campaign-list:${c.id}`);
+    notify(`Segment « ${name} » créé — ${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`);
+    return;
+  }
   saveCrmData();
   notify(`Segment « ${name} » enregistré`);
   render();
+}
+// Fiches d'un segment enregistré (filtres dynamiques).
+function segmentRecords(seg) {
+  return filteredRecords("", { ...defaultFilters(), ...(seg.filters || {}) });
 }
 async function deleteSavedSegment(id) {
   const seg = savedViews.find(s => s.id === id);
@@ -2987,6 +3003,7 @@ function navigate(view, section, filtersOverride) {
   state.campaignQuery = "";
   state.campaignStatusFilter = "";
   state.ctSelection.clear();
+  state.segmentForCampaign = null;
   state.filters = filtersOverride || defaultFilters();
   state.quick = "";
   state.selection.clear();
@@ -3129,6 +3146,10 @@ function handleAction(key, el) {
     case "remove-campaign-target": return removeCampaignTarget(arg);
     case "campaign-add-contact": return openCampaignAddMany(arg);
     case "campaign-add-tag": return addCampaignTargetsBy(arg, "tags");
+    case "campaign-add-segment": return openCampaignSegments(arg);
+    case "campaign-add-saved": { dialog().close(); const seg = savedViews.find(s => s.id === args[1]); return seg && addSegmentToCampaign(arg, seg.name, segmentRecords(seg)); }
+    case "campaign-add-legacy": { dialog().close(); const name = decodeURIComponent(args[1] || ""); return addSegmentToCampaign(arg, name, records.filter(r => (r.segments || []).includes(name))); }
+    case "campaign-new-segment": dialog().close(); navigate("crm", "Contacts"); state.segmentForCampaign = arg; state.drawer = "filters"; return render();
     case "campaign-remove-tag": return removeCampaignTargetsByTag(arg);
     case "campaign-remove-selected": return removeSelectedCampaignTargets(arg);
     case "campaign-clear-selection": state.ctSelection.clear(); return render();
@@ -3376,6 +3397,38 @@ function openCampaignAddMany(campaignId) {
   search.addEventListener("input", draw);
   search.addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
   draw();
+}
+// Fenêtre « Ajouter par segment » : segments enregistrés (filtres) et
+// segments importés, avec le nombre de fiches, + création d'un nouveau.
+function openCampaignSegments(campaignId) {
+  const c = campaigns.find(x => x.id === campaignId);
+  if (!c) return;
+  const already = new Set(campaignTargets.filter(t => t.campaignId === c.id).map(t => t.recordId));
+  const row = (name, sub, list, key) => {
+    const fresh = list.filter(r => !already.has(r.id)).length;
+    return `<div class="row"><span class="row-text"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(sub)} · ${plural(list.length, "fiche")}${fresh !== list.length ? ` (${fresh} pas encore dans la liste)` : ""}</span></span>
+      <button type="button" class="btn-sm${fresh ? " primary-btn" : ""}" data-action="${key}"${fresh ? "" : " disabled"}>${fresh ? `Ajouter ${fresh}` : "Déjà ajoutés"}</button></div>`;
+  };
+  const saved = savedViews.map(seg => row(seg.name, summarizeSegmentCriteria(seg.filters || {}), segmentRecords(seg), `campaign-add-saved:${c.id}:${seg.id}`));
+  const legacy = distinctLegacySegmentTags().map(name => row(name, "Segment importé", records.filter(r => (r.segments || []).includes(name)), `campaign-add-legacy:${c.id}:${encodeURIComponent(name)}`));
+  modalShell("campaignSegments", c.name, "Ajouter par segment",
+    `<div class="span-2">${saved.length || legacy.length ? `<div class="rows segment-pick">${[...saved, ...legacy].join("")}</div>` : `<p class="muted-note">Aucun segment pour l'instant. Créez-en un : choisissez des critères (montant, année de don, étiquette, dernier don…) et ses contacts seront ajoutés à la liste.</p>`}</div>
+     <div class="span-2">${btn("Créer un nouveau segment", `campaign-new-segment:${c.id}`, "", "plus")}</div>`, "Fermer");
+  // Rien à valider ici : un seul bouton « Fermer ».
+  const foot = dialogContent().querySelector("form > footer");
+  foot.querySelector('button[type="submit"]').remove();
+  foot.querySelector("[data-modal-close]").textContent = "Fermer";
+}
+function addSegmentToCampaign(campaignId, name, list) {
+  const c = campaigns.find(x => x.id === campaignId);
+  if (!c) return;
+  if (!list.length) return notify(`Le segment « ${name} » ne contient aucune fiche`, true);
+  const n = addTargetsToCampaign(c, list);
+  if (!n) return notify("Tous ces contacts sont déjà dans la liste");
+  logAudit(`${n} contact(s) du segment « ${name} » ajouté(s) à la liste d'appel « ${c.name} ».`);
+  saveCrmData();
+  render();
+  notify(`${plural(n, "contact ajouté", "contacts ajoutés")} à la liste`);
 }
 async function removeCampaignTargetList(c, list, what) {
   if (!list.length) return notify("Aucun contact à retirer", true);

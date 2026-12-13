@@ -1086,7 +1086,8 @@ function campaignDetailView(c) {
         <div class="row-actions">
           ${btn("Ajouter des contacts", `campaign-add-contact:${c.id}`, "btn-sm primary-btn", "plus")}
           ${btn("Par étiquette", `campaign-add-tag:${c.id}`, "btn-sm", "tag")}
-          ${btn("Par groupe", `campaign-add-group:${c.id}`, "btn-sm", "layers")}
+          ${btn("Par segment", `campaign-add-segment:${c.id}`, "btn-sm", "filter")}
+          ${btn("Par groupe", `campaign-add-group:${c.id}`, "btn-sm", "users")}
           ${all.length ? btn("Retirer par étiquette", `campaign-remove-tag:${c.id}`, "btn-sm danger-text", "x") : ""}
         </div>
       </div>
